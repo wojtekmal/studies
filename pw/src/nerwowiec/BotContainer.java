@@ -1,6 +1,7 @@
 package nerwowiec;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Iterator;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -10,6 +11,7 @@ import java.util.function.IntBinaryOperator;
 
 public class BotContainer implements Runnable
 {
+    private int id;
     private int[] hand;
     private Iterator<Integer> stack;
     private AtomicInteger[] uncovered;
@@ -17,9 +19,10 @@ public class BotContainer implements Runnable
     private List<RecordedMove> records;
     private CountDownLatch latch;
 
-    public BotContainer(int[] hand, Iterator<Integer> stack,
+    public BotContainer(int id, int[] hand, Iterator<Integer> stack,
                         AtomicInteger[] uncovered, Player player,
                         List<RecordedMove> records, CountDownLatch latch) {
+        this.id = id;
         this.hand = hand;
         this.stack = stack;
         this.uncovered = uncovered;
@@ -28,20 +31,37 @@ public class BotContainer implements Runnable
         this.latch = latch;
     }
 
-    private class ConditionalUpdator implements IntBinaryOperator {
+    private static class ConditionalUpdator implements IntBinaryOperator {
 
         @Override
         public int applyAsInt(int prevCard, int newCard) {
             int diffMod = (prevCard - newCard + 13) % 13;
-            if ()
+            return diffMod == 1 || diffMod == 12 ? newCard : prevCard;
         }
     }
 
     private void handleMove(Player.Move.PlayCard move) {
-        int newTopCard = uncovered[move.stackIndex()].accumulateAndGet(
-                hand[move.cardIndex()],
-                new
-        )
+        int cardToPlace = hand[move.cardIndex()];
+        int cardIndex = move.cardIndex();
+        int stackIndex = move.stackIndex();
+
+        int newTopCard = uncovered[stackIndex].accumulateAndGet(
+                cardToPlace,
+                new ConditionalUpdator()
+        );
+
+        if (newTopCard != cardToPlace) return;
+
+        if (stack.hasNext()) {
+            hand[cardIndex] = stack.next();
+        }
+        else {
+            hand[cardIndex] = hand[hand.length - 1];
+            hand = Arrays.copyOfRange(hand, 0, hand.length - 1);
+        }
+
+        records.add(new RecordedMove(Clock.nanoTime(), id,
+                stackIndex, cardIndex));
     }
 
     @Override
@@ -69,8 +89,6 @@ public class BotContainer implements Runnable
                 }
             }
         }
-        catch (InterruptedException e) {
-            return;
-        }
+        catch (InterruptedException ignored) {}
     }
 }

@@ -86,7 +86,7 @@ public class MatrixRowSumsPooled {
         try (ExecutorService pool = Executors.newFixedThreadPool(N_THREADS)) {
 
             // TODO
-            // Niestety zabrakło mi czasu.
+            return 0;
         }
     }
 
