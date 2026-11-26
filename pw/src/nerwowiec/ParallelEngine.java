@@ -47,7 +47,7 @@ public class ParallelEngine implements Engine {
         }
 
         boolean gameFinished = latch.await(
-                timeout.get(ChronoUnit.NANOS), TimeUnit.NANOSECONDS);
+                timeout.toNanos(), TimeUnit.NANOSECONDS);
 
         for (int i = 0; i < nPlayers; i++) {
             threads[i].interrupt();

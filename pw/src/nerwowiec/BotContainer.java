@@ -78,6 +78,7 @@ public class BotContainer implements Runnable
                 }
 
                 Player.Move chosenMove = player.chooseMove(hand, uncoveredSnapshot);
+                if (Thread.interrupted()) throw new InterruptedException();
 
                 if (chosenMove == Player.Move.WAIT) continue;
 
