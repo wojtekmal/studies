@@ -1,22 +1,24 @@
 package nerwowiec;
 
+import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.IntBinaryOperator;
 
 public class BotContainer implements Runnable
 {
-    private List<Integer> hand;
+    private int[] hand;
     private Iterator<Integer> stack;
-    private List<AtomicInteger> uncovered;
+    private AtomicInteger[] uncovered;
     private Player player;
     private List<RecordedMove> records;
     private CountDownLatch latch;
 
-    public BotContainer(List<Integer> hand, Iterator<Integer> stack,
-                        List<AtomicInteger> uncovered, Player player,
+    public BotContainer(int[] hand, Iterator<Integer> stack,
+                        AtomicInteger[] uncovered, Player player,
                         List<RecordedMove> records, CountDownLatch latch) {
         this.hand = hand;
         this.stack = stack;
@@ -26,21 +28,49 @@ public class BotContainer implements Runnable
         this.latch = latch;
     }
 
+    private class ConditionalUpdator implements IntBinaryOperator {
+
+        @Override
+        public int applyAsInt(int prevCard, int newCard) {
+            int diffMod = (prevCard - newCard + 13) % 13;
+            if ()
+        }
+    }
+
+    private void handleMove(Player.Move.PlayCard move) {
+        int newTopCard = uncovered[move.stackIndex()].accumulateAndGet(
+                hand[move.cardIndex()],
+                new
+        )
+    }
+
     @Override
     public void run() {
-        while (true) {
-            if (!stack.hasNext()) {
-                latch.countDown();
-                break;
+        try
+        {
+            while (true)
+            {
+                int nPlayers = uncovered.length;
+                int[] uncoveredSnapshot = new int[nPlayers];
+
+                for (int i = 0; i < nPlayers; i++) {
+                    uncoveredSnapshot[i] = uncovered[i].get();
+                }
+
+                Player.Move chosenMove = player.chooseMove(hand, uncoveredSnapshot);
+
+                if (chosenMove == Player.Move.WAIT) continue;
+
+                handleMove((Player.Move.PlayCard) chosenMove);
+
+                if (hand.length == 0) {
+                    latch.countDown();
+                    break;
+                }
             }
-
-            int nPlayers = uncovered.size();
-            int[] uncoveredSnapshot = new int[nPlayers];
-
-            for (int i = 0; i < nPlayers; i++) {
-
-            Player.Move chosenMove = player.chooseMove(hand.toArray(new int[0]),
-                    uncovered.toArray());
+        }
+        catch (InterruptedException e) {
+            return;
         }
     }
 }

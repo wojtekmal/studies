@@ -15,15 +15,15 @@ public class ParallelEngine implements Engine {
     @Override
     public List<RecordedMove> playGame(List<Player> players, List<Iterator<Integer>> stacks, Duration timeout) throws InterruptedException {
         int nPlayers = players.size();
-        List<AtomicInteger> uncovered = new ArrayList<>(nPlayers);
+        AtomicInteger[] uncovered = new AtomicInteger[nPlayers];
 
         // Dane o rozgrywkach pojedynczych graczy są zbierane osobno. Potem
         // będą łączone. Trzeba pilnować, żeby zbieranie danych było robione
         // tak, żeby albo nie wstawiało nowy zapis, albo wstawiało pełny.
-        List<List<RecordedMove>> recordLists = new ArrayList<>(nPlayers);
+        ArrayList<List<RecordedMove>> recordLists = new ArrayList<>(nPlayers);
 
         CountDownLatch latch = new CountDownLatch(nPlayers - 1);
 
-        List<Thread> threads = new ArrayList<>(nPlayers);
+        Thread[] threads = new Thread[nPlayers];
     }
 }
