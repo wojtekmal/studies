@@ -10,7 +10,7 @@
     do {                                                                                   \
         int errno = (expr);                                                                \
         if (errno != 0)                                                                    \
-            fprintf(stderr,                                                                        \
+            syserr(                                                                        \
                 "Failed: %s\n\tIn function %s() in %s line %d.\n\tErrno: ",      \
                 #expr, __func__, __FILE__, __LINE__                                        \
             );                                                                             \

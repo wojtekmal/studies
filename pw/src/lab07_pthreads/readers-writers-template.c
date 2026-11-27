@@ -18,26 +18,65 @@ struct ReadWriteLock {
 
 void read_write_lock_init(struct ReadWriteLock* rw)
 {
+    ASSERT_ZERO(pthread_mutex_init(&rw->mutex, NULL));
+    ASSERT_ZERO(pthread_cond_init(&rw->readers, NULL));
+    ASSERT_ZERO(pthread_cond_init(&rw->writers, NULL));
+    rw->n_reading = rw->n_writing = 0;
+    rw->n_readers_waiting = rw->n_writers_waiting = 0;
+    rw->signalling = false; // Czyli że nie było przed chwilą zapisu.
 }
 
 void read_write_lock_destroy(struct ReadWriteLock* rw)
 {
+    ASSERT_ZERO(pthread_mutex_destroy(&rw->mutex));
+    ASSERT_ZERO(pthread_cond_destroy(&rw->readers));
+    ASSERT_ZERO(pthread_cond_destroy(&rw->writers));
 }
 
 void before_write(struct ReadWriteLock* rw)
 {
+    rw->n_writers_waiting++;
+
+    while (rw->n_reading || rw->n_writing) {
+        ASSERT_ZERO(pthread_cond_wait(&rw->writers, &rw->mutex));
+    }
+
+    rw->n_writers_waiting--;
+    rw->n_writing++;
 }
 
 void after_write(struct ReadWriteLock* rw)
 {
+    rw->n_writing--;
+
+    if (rw->n_readers_waiting) {
+        ASSERT_ZERO(pthread_cond_broadcast(&rw->readers));
+    }
+    else {
+        // Pewnie do poprawy.
+        ASSERT_ZERO(pthread_cond_broadcast(&rw->writers));
+    }
 }
 
 void before_read(struct ReadWriteLock* rw)
 {
+    rw->n_readers_waiting++;
+
+    while (rw->n_writing || rw->n_writers_waiting) {
+        ASSERT_ZERO(pthread_cond_wait(&rw->readers, &rw->mutex));
+    }
+
+    rw->n_readers_waiting--;
+    rw->n_reading++;
 }
 
 void after_read(struct ReadWriteLock* rw)
 {
+    rw->n_reading--;
+
+    if (rw->n_reading == 0) {
+        ASSERT_ZERO(pthread_cond_broadcast(&rw->writers));
+    }
 }
 
 /* ---------------------- Example program ---------------------- */
