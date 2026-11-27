@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
+#include <sys/types.h>
 
 #include "err.h"
 
@@ -13,6 +14,7 @@ struct ReadWriteLock {
     pthread_cond_t writers;
     int n_reading, n_writing;
     int n_readers_waiting, n_writers_waiting;
+    bool at_least_one_reader_has_appeared;
     bool signalling;
 };
 
@@ -23,6 +25,7 @@ void read_write_lock_init(struct ReadWriteLock* rw)
     ASSERT_ZERO(pthread_cond_init(&rw->writers, NULL));
     rw->n_reading = rw->n_writing = 0;
     rw->n_readers_waiting = rw->n_writers_waiting = 0;
+    rw->at_least_one_reader_has_appeared = false;
     rw->signalling = false; // Czyli że nie było przed chwilą zapisu.
 }
 
@@ -35,6 +38,7 @@ void read_write_lock_destroy(struct ReadWriteLock* rw)
 
 void before_write(struct ReadWriteLock* rw)
 {
+    ASSERT_ZERO(pthread_mutex_lock(&rw->mutex));
     rw->n_writers_waiting++;
 
     while (rw->n_reading || rw->n_writing) {
@@ -43,24 +47,30 @@ void before_write(struct ReadWriteLock* rw)
 
     rw->n_writers_waiting--;
     rw->n_writing++;
+
+    ASSERT_ZERO(pthread_mutex_unlock(&rw->mutex));
 }
 
 void after_write(struct ReadWriteLock* rw)
 {
+    ASSERT_ZERO(pthread_mutex_lock(&rw->mutex));
     rw->n_writing--;
 
     if (rw->n_readers_waiting) {
         ASSERT_ZERO(pthread_cond_broadcast(&rw->readers));
     }
-    else {
-        // Pewnie do poprawy.
-        ASSERT_ZERO(pthread_cond_broadcast(&rw->writers));
-    }
+
+    if (!rw->at_least_one_reader_has_appeared || !rw->signalling) ASSERT_ZERO(pthread_cond_broadcast(&rw->writers));
+
+    rw->signalling = true;
+    ASSERT_ZERO(pthread_mutex_unlock(&rw->mutex));
 }
 
 void before_read(struct ReadWriteLock* rw)
 {
+    ASSERT_ZERO(pthread_mutex_lock(&rw->mutex));
     rw->n_readers_waiting++;
+    rw->at_least_one_reader_has_appeared = true;
 
     while (rw->n_writing || rw->n_writers_waiting) {
         ASSERT_ZERO(pthread_cond_wait(&rw->readers, &rw->mutex));
@@ -68,21 +78,27 @@ void before_read(struct ReadWriteLock* rw)
 
     rw->n_readers_waiting--;
     rw->n_reading++;
+
+    ASSERT_ZERO(pthread_mutex_unlock(&rw->mutex));
 }
 
 void after_read(struct ReadWriteLock* rw)
 {
+    ASSERT_ZERO(pthread_mutex_lock(&rw->mutex));
     rw->n_reading--;
 
     if (rw->n_reading == 0) {
         ASSERT_ZERO(pthread_cond_broadcast(&rw->writers));
     }
+
+    rw->signalling = false;
+    ASSERT_ZERO(pthread_mutex_unlock(&rw->mutex));
 }
 
 /* ---------------------- Example program ---------------------- */
 #define N_READERS 3
 #define N_WRITERS 2
-#define NAP_TIME_SECONDS 5
+#define NAP_TIME_SECONDS 1
 
 struct Library {
     char book[1024]; // A buffer which will be protected by a ReadWriteLock.
