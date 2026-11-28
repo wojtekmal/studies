@@ -60,7 +60,7 @@ void after_write(struct ReadWriteLock* rw)
         ASSERT_ZERO(pthread_cond_broadcast(&rw->readers));
     }
 
-    if (!rw->at_least_one_reader_has_appeared || !rw->signalling) ASSERT_ZERO(pthread_cond_broadcast(&rw->writers));
+    ASSERT_ZERO(pthread_cond_broadcast(&rw->writers));
 
     rw->signalling = true;
     ASSERT_ZERO(pthread_mutex_unlock(&rw->mutex));
