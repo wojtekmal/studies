@@ -1,25 +1,22 @@
 package nerwowiec;
 
-import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Iterator;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.Semaphore;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.IntBinaryOperator;
 
 public class BotContainer implements Runnable
 {
-    private int id;
-    private int[] hand;
-    private Iterator<Integer> stack;
-    private AtomicInteger[] uncovered;
-    private Player player;
-    private List<RecordedMove> records;
-    private CountDownLatch latch;
+    private final int id;
+    private final List<Integer> hand;
+    private final Iterator<Integer> stack;
+    private final AtomicInteger[] uncovered;
+    private final Player player;
+    private final List<RecordedMove> records;
+    private final CountDownLatch latch;
 
-    public BotContainer(int id, int[] hand, Iterator<Integer> stack,
+    public BotContainer(int id, List<Integer> hand, Iterator<Integer> stack,
                         AtomicInteger[] uncovered, Player player,
                         List<RecordedMove> records, CountDownLatch latch) {
         this.id = id;
@@ -31,37 +28,44 @@ public class BotContainer implements Runnable
         this.latch = latch;
     }
 
-    private static class ConditionalUpdator implements IntBinaryOperator {
+    private static int[] asArray(List<Integer> integers) {
+        return integers.stream().mapToInt(i -> i).toArray();
+    }
+
+    private static class ConditionalUpdater implements IntBinaryOperator {
 
         @Override
         public int applyAsInt(int prevCard, int newCard) {
-            int diffMod = (prevCard - newCard + 13) % 13;
-            return diffMod == 1 || diffMod == 12 ? newCard : prevCard;
+            return GameRules.isInSequence(prevCard, newCard) ? newCard : prevCard;
         }
     }
 
     private void handleMove(Player.Move.PlayCard move) {
-        int cardToPlace = hand[move.cardIndex()];
+        System.out.println("handling move");
+        if (move.cardIndex() < 0 || move.cardIndex() >= hand.size()) {
+            System.err.printf("[%d] illegal move: card index out of range%n", id);
+            return;
+        }
+        if (move.stackIndex() < 0 || move.stackIndex() >= uncovered.length) {
+            System.err.printf("[%d] illegal move: stack index out of range%n", id);
+            return;
+        }
+
+        int cardToPlace = hand.get(move.cardIndex());
         int cardIndex = move.cardIndex();
         int stackIndex = move.stackIndex();
 
         int newTopCard = uncovered[stackIndex].accumulateAndGet(
                 cardToPlace,
-                new ConditionalUpdator()
+                new ConditionalUpdater()
         );
 
         if (newTopCard != cardToPlace) return;
 
-        if (stack.hasNext()) {
-            hand[cardIndex] = stack.next();
-        }
-        else {
-            hand[cardIndex] = hand[hand.length - 1];
-            hand = Arrays.copyOfRange(hand, 0, hand.length - 1);
-        }
+        if (stack.hasNext()) hand.set(cardIndex, stack.next());
+        else hand.remove(cardIndex);
 
-        records.add(new RecordedMove(Clock.nanoTime(), id,
-                stackIndex, cardIndex));
+        records.add(new RecordedMove(Clock.nanoTime(), id, stackIndex, cardToPlace));
     }
 
     @Override
@@ -77,14 +81,15 @@ public class BotContainer implements Runnable
                     uncoveredSnapshot[i] = uncovered[i].get();
                 }
 
-                Player.Move chosenMove = player.chooseMove(hand, uncoveredSnapshot);
+                Player.Move chosenMove =
+                        player.chooseMove(asArray(hand), uncoveredSnapshot);
                 if (Thread.interrupted()) throw new InterruptedException();
 
                 if (chosenMove == Player.Move.WAIT) continue;
 
                 handleMove((Player.Move.PlayCard) chosenMove);
 
-                if (hand.length == 0) {
+                if (hand.isEmpty()) {
                     latch.countDown();
                     break;
                 }

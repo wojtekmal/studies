@@ -34,8 +34,8 @@ public class ParallelEngine implements Engine {
             Iterator<Integer> stack = stacks.get(i);
 
             // Zakładamy, że każdy stos ma przynajmniej 5 kart.
-            int[] hand = new int[4];
-            for (int j = 0; j < 4; j++) hand[j] = stack.next();
+            List<Integer> hand = new ArrayList<>();
+            for (int j = 0; j < GameRules.HAND_SIZE; j++) hand.add(stack.next());
             uncovered[i] = new AtomicInteger(stack.next());
 
             threads[i] = new Thread(new BotContainer(
@@ -46,8 +46,8 @@ public class ParallelEngine implements Engine {
             threads[i].start();
         }
 
-        boolean gameFinished = latch.await(
-                timeout.toNanos(), TimeUnit.NANOSECONDS);
+        //boolean gameFinished = latch.await(timeout.toNanos(), TimeUnit.NANOSECONDS);
+        latch.await();
 
         for (int i = 0; i < nPlayers; i++) {
             threads[i].interrupt();
