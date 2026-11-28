@@ -1,13 +1,8 @@
 package nerwowiec;
 
-import lab03.examples.CountDown;
-
 import java.time.Duration;
-import java.time.temporal.ChronoUnit;
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -46,8 +41,8 @@ public class ParallelEngine implements Engine {
             threads[i].start();
         }
 
-        //boolean gameFinished = latch.await(timeout.toNanos(), TimeUnit.NANOSECONDS);
-        latch.await();
+        boolean gameFinished = latch.await(
+                timeout.toNanos(), TimeUnit.NANOSECONDS);
 
         for (int i = 0; i < nPlayers; i++) {
             threads[i].interrupt();
@@ -61,6 +56,8 @@ public class ParallelEngine implements Engine {
 
         // Idea mi podpowiedziało, że można tak zwięźle posortować.
         result.sort(Comparator.comparing(RecordedMove::nanos));
+        System.out.println("Game finished because " +
+                (gameFinished ? "the players finished their cards." : "the time has passed."));
 
         return result;
     }

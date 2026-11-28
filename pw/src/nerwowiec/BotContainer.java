@@ -41,7 +41,6 @@ public class BotContainer implements Runnable
     }
 
     private void handleMove(Player.Move.PlayCard move) {
-        System.out.println("handling move");
         if (move.cardIndex() < 0 || move.cardIndex() >= hand.size()) {
             System.err.printf("[%d] illegal move: card index out of range%n", id);
             return;
