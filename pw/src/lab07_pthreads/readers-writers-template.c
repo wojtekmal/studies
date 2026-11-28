@@ -25,7 +25,6 @@ void read_write_lock_init(struct ReadWriteLock* rw)
     ASSERT_ZERO(pthread_cond_init(&rw->writers, NULL));
     rw->n_reading = rw->n_writing = 0;
     rw->n_readers_waiting = rw->n_writers_waiting = 0;
-    rw->at_least_one_reader_has_appeared = false;
     rw->signalling = false; // Czyli że nie było przed chwilą zapisu.
 }
 
@@ -41,7 +40,18 @@ void before_write(struct ReadWriteLock* rw)
     ASSERT_ZERO(pthread_mutex_lock(&rw->mutex));
     rw->n_writers_waiting++;
 
-    while (rw->n_reading || rw->n_writing) {
+    // Druga zmiana względem naiwnej implementacji podanej w scenariuszu;
+    // potrzebna jest pierwsza zmiana (opisana poniżej), żeby nie było
+    // zakleszczenia. Pisarze sprawdza, czy czytelnicy czekają i czy jest ich
+    // kolej. Dzięki drugiej zmianie liczba non-adj writes wzrasta z około 30%
+    // do 100%, a liczba adj. writes spada do kilku lub kilkunastu na cały
+    // program, czyli 0.03%. Co ciekawe, proporcja zapisów do odczytów się
+    // odwraca; przed drugą zmianą jest około 2 razy więcej zapisów w stosunku
+    // do odczytów, a po zmianie jest 2 razy więcej odczytów niż zapisów.
+    // bool wait_for_readers = false;
+    bool wait_for_readers = rw->n_readers_waiting && rw->signalling;
+
+    while (rw->n_reading || rw->n_writing || wait_for_readers) {
         ASSERT_ZERO(pthread_cond_wait(&rw->writers, &rw->mutex));
     }
 
@@ -72,7 +82,13 @@ void before_read(struct ReadWriteLock* rw)
     rw->n_readers_waiting++;
     rw->at_least_one_reader_has_appeared = true;
 
-    while (rw->n_writing || rw->n_writers_waiting) {
+    // Poniżej jest główna zmiana względem naiwnej implementacji opisanej za
+    // pomocą pseudokodu w załączniku do scenariusza. Bez sprawdzania wartości
+    // rw->signalling (czyli że czytelnicy, którzy chcą czytać, sprawdzają, czy
+    // jest kolej pisarzy) liczba non-adj. writes wynosi około 3%, natomiast z
+    // tą zmianą wynosi około 30%.
+    // while (rw->n_writing || rw->n_writers_waiting)
+    while (rw->n_writing || !rw->signalling && rw->n_writers_waiting) {
         ASSERT_ZERO(pthread_cond_wait(&rw->readers, &rw->mutex));
     }
 
