@@ -49,9 +49,8 @@ void before_write(struct ReadWriteLock* rw)
     // odwraca; przed drugą zmianą jest około 2 razy więcej zapisów w stosunku
     // do odczytów, a po zmianie jest 2 razy więcej odczytów niż zapisów.
     // bool wait_for_readers = false;
-    bool wait_for_readers = rw->n_readers_waiting && rw->signalling;
-
-    while (rw->n_reading || rw->n_writing || wait_for_readers) {
+    // while (rw->n_reading || rw->n_writing)
+    while (rw->n_reading || rw->n_writing || rw->n_readers_waiting && rw->signalling) {
         ASSERT_ZERO(pthread_cond_wait(&rw->writers, &rw->mutex));
     }
 
