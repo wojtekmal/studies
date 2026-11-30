@@ -43,8 +43,12 @@ public class ParallelEngine implements Engine {
             threads[i].start();
         }
 
-        boolean gameFinished = latch.await(
-                timeout.toNanos(), TimeUnit.NANOSECONDS);
+        boolean gameFinished = false;
+
+        try {
+            gameFinished = latch.await(
+                    timeout.toNanos(), TimeUnit.NANOSECONDS);
+        } catch (InterruptedException ignored) {}
 
         for (int i = 0; i < nPlayers; i++) {
             threads[i].interrupt();
@@ -59,7 +63,8 @@ public class ParallelEngine implements Engine {
         // Idea mi podpowiedziało, że można tak zwięźle posortować.
         result.sort(Comparator.comparing(RecordedMove::nanos));
         System.out.println("Game finished because " +
-                (gameFinished ? "the players finished their cards." : "the time has passed."));
+                (gameFinished ? "the players finished their cards." :
+                        "the time has passed or the main thread has been interrupted."));
 
         return result;
     }
