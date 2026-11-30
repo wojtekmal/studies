@@ -12,7 +12,7 @@ public class ParallelEngine implements Engine {
     @Override
     public List<RecordedMove> playGame(List<Player> players, List<Iterator<Integer>> stacks, Duration timeout) throws InterruptedException {
         int nPlayers = players.size();
-        TopCard[] uncovered = new TopCard[nPlayers];
+        TopCard[] topCards = new TopCard[nPlayers];
 
         // Dane o rozgrywkach pojedynczych graczy są zbierane osobno. Potem
         // będą łączone. Trzeba pilnować, żeby zbieranie danych było robione
@@ -33,10 +33,10 @@ public class ParallelEngine implements Engine {
             // Zakładamy, że każdy stos ma przynajmniej 5 kart.
             List<Integer> hand = new ArrayList<>();
             for (int j = 0; j < GameRules.HAND_SIZE; j++) hand.add(stack.next());
-            uncovered[i] = new TopCard(stack.next());
+            topCards[i] = new TopCard(stack.next());
 
             threads[i] = new Thread(new BotContainer(
-                    i, hand, stack, uncovered, player, records, latch));
+                    i, hand, stack, topCards, player, records, latch));
         }
 
         for (int i = 0; i < nPlayers; i++) {
