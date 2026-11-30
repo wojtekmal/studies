@@ -11,13 +11,13 @@ public class BotContainer implements Runnable
     private final int id;
     private final List<Integer> hand;
     private final Iterator<Integer> stack;
-    private final AtomicInteger[] uncovered;
+    private final TopCard[] uncovered;
     private final Player player;
     private final List<RecordedMove> records;
     private final CountDownLatch latch;
 
     public BotContainer(int id, List<Integer> hand, Iterator<Integer> stack,
-                        AtomicInteger[] uncovered, Player player,
+                        TopCard[] uncovered, Player player,
                         List<RecordedMove> records, CountDownLatch latch) {
         this.id = id;
         this.hand = hand;
@@ -54,9 +54,11 @@ public class BotContainer implements Runnable
         int cardIndex = move.cardIndex();
         int stackIndex = move.stackIndex();
 
-        int newTopCard = uncovered[stackIndex].accumulateAndGet(
+        Long timeOfPut = -1L;
+
+        int newTopCard = uncovered[stackIndex].put(
                 cardToPlace,
-                new ConditionalUpdater()
+                timeOfPut
         );
 
         if (newTopCard != cardToPlace) return;
