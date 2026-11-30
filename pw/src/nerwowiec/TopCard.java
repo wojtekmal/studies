@@ -20,15 +20,18 @@ public class TopCard
         return result;
     }
 
-    public boolean put(int newCard, Long timeOfPut) throws InterruptedException
+    public long put(int newCard) throws InterruptedException
     {
+        // Returns -1 if put is unsuccessful, otherwise returns the time.
         semaphore.acquire();
+        long result = -1;
 
-        boolean moveIsCorrect = GameRules.isInSequence(card, newCard);
-        if (moveIsCorrect) card = newCard;
+        if (GameRules.isInSequence(card, newCard)) {
+            card = newCard;
+            result = System.nanoTime();
+        }
 
-        timeOfPut = System.nanoTime();
         semaphore.release();
-        return moveIsCorrect;
+        return result;
     }
 }

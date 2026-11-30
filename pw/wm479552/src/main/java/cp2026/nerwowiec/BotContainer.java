@@ -3,21 +3,19 @@ package cp2026.nerwowiec;
 import java.util.Iterator;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.IntBinaryOperator;
 
 public class BotContainer implements Runnable
 {
     private final int id;
     private final List<Integer> hand;
     private final Iterator<Integer> stack;
-    private final AtomicInteger[] uncovered;
+    private final TopCard[] uncovered;
     private final Player player;
     private final List<RecordedMove> records;
     private final CountDownLatch latch;
 
     public BotContainer(int id, List<Integer> hand, Iterator<Integer> stack,
-                        AtomicInteger[] uncovered, Player player,
+                        TopCard[] uncovered, Player player,
                         List<RecordedMove> records, CountDownLatch latch) {
         this.id = id;
         this.hand = hand;
@@ -32,15 +30,8 @@ public class BotContainer implements Runnable
         return integers.stream().mapToInt(i -> i).toArray();
     }
 
-    private static class ConditionalUpdater implements IntBinaryOperator {
-
-        @Override
-        public int applyAsInt(int prevCard, int newCard) {
-            return GameRules.isInSequence(prevCard, newCard) ? newCard : prevCard;
-        }
-    }
-
-    private void handleMove(Player.Move.PlayCard move) {
+    private void handleMove(Player.Move.PlayCard move) throws InterruptedException
+    {
         if (move.cardIndex() < 0 || move.cardIndex() >= hand.size()) {
             System.err.printf("[%d] illegal move: card index out of range%n", id);
             return;
@@ -54,12 +45,11 @@ public class BotContainer implements Runnable
         int cardIndex = move.cardIndex();
         int stackIndex = move.stackIndex();
 
-        int newTopCard = uncovered[stackIndex].accumulateAndGet(
-                cardToPlace,
-                new ConditionalUpdater()
-        );
+        // Possibly throws InterruptedException.
+        long timeOfPut = uncovered[stackIndex].put(cardToPlace);
 
-        if (newTopCard != cardToPlace) return;
+        // A return value of -1 means that the move was unsuccessful.
+        if (timeOfPut == -1) return;
 
         if (stack.hasNext()) hand.set(cardIndex, stack.next());
         else hand.remove(cardIndex);
@@ -82,11 +72,11 @@ public class BotContainer implements Runnable
 
                 Player.Move chosenMove =
                         player.chooseMove(asArray(hand), uncoveredSnapshot);
-                if (Thread.interrupted()) throw new InterruptedException();
 
                 if (chosenMove == Player.Move.WAIT) continue;
-
                 handleMove((Player.Move.PlayCard) chosenMove);
+
+                if (Thread.interrupted()) throw new InterruptedException();
 
                 if (hand.isEmpty()) {
                     latch.countDown();

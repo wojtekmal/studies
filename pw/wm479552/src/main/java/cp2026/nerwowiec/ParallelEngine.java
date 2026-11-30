@@ -1,16 +1,18 @@
 package cp2026.nerwowiec;
 
 import java.time.Duration;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.Iterator;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
 
 public class ParallelEngine implements Engine {
     @Override
     public List<RecordedMove> playGame(List<Player> players, List<Iterator<Integer>> stacks, Duration timeout) throws InterruptedException {
         int nPlayers = players.size();
-        AtomicInteger[] uncovered = new AtomicInteger[nPlayers];
+        TopCard[] uncovered = new TopCard[nPlayers];
 
         // Dane o rozgrywkach pojedynczych graczy są zbierane osobno. Potem
         // będą łączone. Trzeba pilnować, żeby zbieranie danych było robione
@@ -31,7 +33,7 @@ public class ParallelEngine implements Engine {
             // Zakładamy, że każdy stos ma przynajmniej 5 kart.
             List<Integer> hand = new ArrayList<>();
             for (int j = 0; j < GameRules.HAND_SIZE; j++) hand.add(stack.next());
-            uncovered[i] = new AtomicInteger(stack.next());
+            uncovered[i] = new TopCard(stack.next());
 
             threads[i] = new Thread(new BotContainer(
                     i, hand, stack, uncovered, player, records, latch));
