@@ -188,7 +188,7 @@ public final class ParallelMain {
     public static void main(String[] args) throws InterruptedException {
         // System.err.println("Test 1");
         // test1();
-        /*System.err.println("Test 2");
+        System.err.println("Test 2");
         test2();
         System.out.println("Number of threads " + Thread.activeCount());
 
@@ -210,13 +210,13 @@ public final class ParallelMain {
 
         System.err.println("Test 65");
         test65();
-        System.out.println("Number of threads " + Thread.activeCount());*/
+        System.out.println("Number of threads " + Thread.activeCount());
 
         System.err.println("Test 7");
         test7();
         System.out.println("Number of threads " + Thread.activeCount());
 
-        //System.err.println("Test 8");
-        //test8();
+        System.err.println("Test 8");
+        test8();
     }
 }

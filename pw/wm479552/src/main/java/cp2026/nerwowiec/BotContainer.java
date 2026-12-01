@@ -9,18 +9,18 @@ public class BotContainer implements Runnable
     private final int id;
     private final List<Integer> hand;
     private final Iterator<Integer> stack;
-    private final TopCard[] uncovered;
+    private final TopCard[] topCards;
     private final Player player;
     private final List<RecordedMove> records;
     private final CountDownLatch latch;
 
     public BotContainer(int id, List<Integer> hand, Iterator<Integer> stack,
-                        TopCard[] uncovered, Player player,
+                        TopCard[] topCards, Player player,
                         List<RecordedMove> records, CountDownLatch latch) {
         this.id = id;
         this.hand = hand;
         this.stack = stack;
-        this.uncovered = uncovered;
+        this.topCards = topCards;
         this.player = player;
         this.records = records;
         this.latch = latch;
@@ -36,7 +36,7 @@ public class BotContainer implements Runnable
             System.err.printf("[%d] illegal move: card index out of range%n", id);
             return;
         }
-        if (move.stackIndex() < 0 || move.stackIndex() >= uncovered.length) {
+        if (move.stackIndex() < 0 || move.stackIndex() >= topCards.length) {
             System.err.printf("[%d] illegal move: stack index out of range%n", id);
             return;
         }
@@ -46,7 +46,7 @@ public class BotContainer implements Runnable
         int stackIndex = move.stackIndex();
 
         // Possibly throws InterruptedException.
-        long timeOfPut = uncovered[stackIndex].put(cardToPlace);
+        long timeOfPut = topCards[stackIndex].put(cardToPlace);
 
         // A return value of -1 means that the move was unsuccessful.
         if (timeOfPut == -1) return;
@@ -54,7 +54,7 @@ public class BotContainer implements Runnable
         if (stack.hasNext()) hand.set(cardIndex, stack.next());
         else hand.remove(cardIndex);
 
-        records.add(new RecordedMove(Clock.nanoTime(), id, stackIndex, cardToPlace));
+        records.add(new RecordedMove(timeOfPut, id, stackIndex, cardToPlace));
     }
 
     @Override
@@ -63,15 +63,15 @@ public class BotContainer implements Runnable
         {
             while (true)
             {
-                int nPlayers = uncovered.length;
-                int[] uncoveredSnapshot = new int[nPlayers];
+                int nPlayers = topCards.length;
+                int[] topCardsSnapshot = new int[nPlayers];
 
                 for (int i = 0; i < nPlayers; i++) {
-                    uncoveredSnapshot[i] = uncovered[i].get();
+                    topCardsSnapshot[i] = topCards[i].get();
                 }
 
                 Player.Move chosenMove =
-                        player.chooseMove(asArray(hand), uncoveredSnapshot);
+                        player.chooseMove(asArray(hand), topCardsSnapshot);
 
                 if (chosenMove == Player.Move.WAIT) continue;
                 handleMove((Player.Move.PlayCard) chosenMove);

@@ -14,9 +14,8 @@ public class ParallelEngine implements Engine {
         int nPlayers = players.size();
         TopCard[] topCards = new TopCard[nPlayers];
 
-        // Dane o rozgrywkach pojedynczych graczy są zbierane osobno. Potem
-        // będą łączone. Trzeba pilnować, żeby zbieranie danych było robione
-        // tak, żeby albo nie wstawiało nowy zapis, albo wstawiało pełny.
+        // The records are collected separately for each player and after the
+        // game ends they are concatenated and sorted.
         List<List<RecordedMove>> recordLists = new ArrayList<>();
 
         CountDownLatch latch = new CountDownLatch(nPlayers - 1);
@@ -30,7 +29,7 @@ public class ParallelEngine implements Engine {
             Player player = players.get(i);
             Iterator<Integer> stack = stacks.get(i);
 
-            // Zakładamy, że każdy stos ma przynajmniej 5 kart.
+            // We assume that each stack has at least 5 cards.
             List<Integer> hand = new ArrayList<>();
             for (int j = 0; j < GameRules.HAND_SIZE; j++) hand.add(stack.next());
             topCards[i] = new TopCard(stack.next());
@@ -46,6 +45,11 @@ public class ParallelEngine implements Engine {
         boolean gameFinished = false;
 
         try {
+            // We have to be ready for the main thread to be interrupted,
+            // because otherwise the BotContainers won't be interrupted
+            // immediately afterward (because playGame will finish). We can
+            // ignore the interrupt to the playGame thread because we clean
+            // up right after this try-catch block.
             gameFinished = latch.await(
                     timeout.toNanos(), TimeUnit.NANOSECONDS);
         } catch (InterruptedException ignored) {}
@@ -60,8 +64,10 @@ public class ParallelEngine implements Engine {
             result.addAll(records);
         }
 
-        // Idea mi podpowiedziało, że można tak zwięźle posortować.
+        // Idea told me that sorting over a field of a record can be done so
+        // succinctly.
         result.sort(Comparator.comparing(RecordedMove::nanos));
+
         System.out.println("Game finished because " +
                 (gameFinished ? "the players finished their cards." :
                         "the time has passed or the main thread has been interrupted."));

@@ -28,7 +28,12 @@ public class TopCard
 
         if (GameRules.isInSequence(card, newCard)) {
             card = newCard;
-            result = System.nanoTime();
+
+            // The specification doesn't require that we calculate the time
+            // from the start of the game (as in subtract the first value of
+            // Clock.nanoTime()) and it's more important to return the correct
+            // order of events, so for simplicity we just return the time.
+            result = Clock.nanoTime();
         }
 
         semaphore.release();
