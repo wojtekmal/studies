@@ -31,8 +31,6 @@ int main(int argc, char* argv[])
             ASSERT_SYS_OK(execl("./line", "./line", buffer, NULL));
         }
 
-        sleep(0.1 * n_children);
-
         int stat_val;
         pid_t child_pid;
 
