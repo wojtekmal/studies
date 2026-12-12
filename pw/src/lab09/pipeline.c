@@ -18,7 +18,10 @@ int main(int argc, char* argv[])
 
     // Spawn children calling argv[1], ..., argv[argc - 1].
     for (int i = 1; i < argc; ++i) {
-        // FIXME: Create pipe to next program (if there is one).
+        // Create pipe to next program (if there is one).
+        int pipe_descriptors[2];
+
+        if (i < argc - 1) ASSERT_SYS_OK(pipe(pipe_descriptors));
 
         pid_t pid = fork();
         ASSERT_SYS_OK(pid);
@@ -26,16 +29,14 @@ int main(int argc, char* argv[])
             // For all programs but the first, replace stdin with the previous pipe's reading end.
             if (i > 1) {
                 fprintf(stderr, "Child %d: replacing stdin descriptor %d with a copy of %d\n", i, STDIN_FILENO, prev_read_dsc);
-                // FIXME:
+                
+                ASSERT_SYS_OK(dup2(prev_read_dsc, STDIN_FILENO));
             }
             // For all programs but the last, replace stdout with the current pipe's writing end.
             if (i < argc - 1) {
-                // FIXME: But first, close reading end of pipe, only the next program will use it.
-
-                int _placeholder = 1024;
-
-                fprintf(stderr, "Child %d: replacing stdout descriptor %d with a copy of %d\n", i, STDOUT_FILENO, _placeholder);
-                // FIXME:
+                fprintf(stderr, "Child %d: replacing stdout descriptor %d with a copy of %d\n", i, STDOUT_FILENO, pipe_descriptors[1]);
+                
+                ASSERT_SYS_OK(dup2(pipe_descriptors[1], STDOUT_FILENO));
             }
 
             fprintf(stderr, "Pid %d execs %s\n", getpid(), argv[i]);
@@ -45,13 +46,15 @@ int main(int argc, char* argv[])
 
         sleep(1);
 
-        // Close the read descriptor we gave to our child.
         if (i > 1) {
-            // FIXME:
+            // Close the read descriptor we just copied.
+            ASSERT_SYS_OK(close(prev_read_dsc));
+            // Remember the current read descriptor for the next proces to use.
+            prev_read_dsc = pipe_descriptors[0];
         }
-        // Close writing end of pipe, keep the reading end.
         if (i < argc - 1) {
-            // FIXME:
+            // Close the write descriptor we just copied.
+            ASSERT_SYS_OK(close(pipe_descriptors[1]));
         }
     }
 
