@@ -49,12 +49,12 @@ int main(int argc, char* argv[])
         if (i > 1) {
             // Close the read descriptor we just copied.
             ASSERT_SYS_OK(close(prev_read_dsc));
-            // Remember the current read descriptor for the next proces to use.
-            prev_read_dsc = pipe_descriptors[0];
         }
         if (i < argc - 1) {
             // Close the write descriptor we just copied.
             ASSERT_SYS_OK(close(pipe_descriptors[1]));
+            // Remember the current read descriptor for the next proces to use.
+            prev_read_dsc = pipe_descriptors[0];
         }
     }
 
