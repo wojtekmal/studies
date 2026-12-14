@@ -1,6 +1,10 @@
 -- Magiczna linia na & w tytułach.
 SET DEFINE OFF;
 
+DROP TABLE prace;
+DROP TABLE autorzy;
+DROP TABLE autorstwo;
+
 CREATE TABLE prace (
     ID int PRIMARY KEY,
     Tytuł varchar(200) NOT NULL,
@@ -538,8 +542,6 @@ INSERT INTO autorzy(ID,Ryzyko,Sloty) VALUES ('Wrochna',0,1);
 INSERT INTO autorzy(ID,Ryzyko,Sloty) VALUES ('Wygocki',1,2.4);
 INSERT INTO autorzy(ID,Ryzyko,Sloty) VALUES ('Zanka',0,1);
 INSERT INTO autorzy(ID,Ryzyko,Sloty) VALUES ('Zych-Pawlewicz',1,4);
-
-
 
 INSERT INTO autorstwo(Praca,Autor) VALUES (1,'Schubert');
 INSERT INTO autorstwo(Praca,Autor) VALUES (2,'Clemente');
@@ -1172,6 +1174,7 @@ INSERT INTO autorstwo(Praca,Autor) VALUES (387,'Toruńczyk');
 INSERT INTO autorstwo(Praca,Autor) VALUES (388,'Toruńczyk');
 INSERT INTO autorstwo(Praca,Autor) VALUES (389,'Wilczyński');
 
+
 with krawedz (src, tgt) as (
     select pierwszy.autor, drugi.autor
     from autorstwo pierwszy, autorstwo drugi
@@ -1183,16 +1186,14 @@ liczby_erdosa(autor, liczba) as (
     union all
     select krawedz.tgt, liczby_erdosa.liczba + 1
     from liczby_erdosa, krawedz
-    where liczby_erdosa.autor = krawedz.src and
-    liczby_erdosa.liczba < 3
+    where liczby_erdosa.autor = krawedz.src
 ) cycle autor set cycle_found to 1 default 0
-select * from liczby_erdosa;
+select autorzy.id, coalesce(to_char(min(liczby_erdosa.liczba)), 'NULL')
+from autorzy left join liczby_erdosa
+on autorzy.id = liczby_erdosa.autor
+group by autorzy.id;
 
 --select z_polaczeniem.autor, bez_polaczenia.autor, z_polaczeniem.praca
 --from autorstwo z_polaczeniem, autorstwo bez_polaczenia
 --where z_polaczeniem.praca = bez_polaczenia.praca and
 --z_polaczeniem.autor != bez_polaczenia.autor;
-
-DROP TABLE prace;
-DROP TABLE autorzy;
-DROP TABLE autorstwo;
