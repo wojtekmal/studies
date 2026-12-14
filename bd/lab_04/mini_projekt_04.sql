@@ -1172,11 +1172,26 @@ INSERT INTO autorstwo(Praca,Autor) VALUES (387,'Toruńczyk');
 INSERT INTO autorstwo(Praca,Autor) VALUES (388,'Toruńczyk');
 INSERT INTO autorstwo(Praca,Autor) VALUES (389,'Wilczyński');
 
-with Liczby_Erdosa(Autor, Liczba) as (
-    select 'Pilipczuk Mi', 1 from dual
+with krawedz (src, tgt) as (
+    select pierwszy.autor, drugi.autor
+    from autorstwo pierwszy, autorstwo drugi
+    where pierwszy.praca = drugi.praca and
+    pierwszy.autor != drugi.autor
+), 
+liczby_erdosa(autor, liczba) as (
+    select 'Pilipczuk Mi', 0 from dual
     union all
-    select 
-)
+    select krawedz.tgt, liczby_erdosa.liczba + 1
+    from liczby_erdosa, krawedz
+    where liczby_erdosa.autor = krawedz.src and
+    liczby_erdosa.liczba < 3
+) cycle autor set cycle_found to 1 default 0
+select * from liczby_erdosa;
+
+--select z_polaczeniem.autor, bez_polaczenia.autor, z_polaczeniem.praca
+--from autorstwo z_polaczeniem, autorstwo bez_polaczenia
+--where z_polaczeniem.praca = bez_polaczenia.praca and
+--z_polaczeniem.autor != bez_polaczenia.autor;
 
 DROP TABLE prace;
 DROP TABLE autorzy;
