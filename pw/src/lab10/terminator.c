@@ -54,6 +54,7 @@ int parent(pid_t child_pid)
     sigset_t signals_to_wait_for;
     sigemptyset(&signals_to_wait_for);
     sigaddset(&signals_to_wait_for, SIGINT);
+    sigaddset(&signals_to_wait_for, SIGCHLD);
 
     // Block signals to ensure we don't handle them with default handlers between waits.
     ASSERT_SYS_OK(sigprocmask(SIG_BLOCK, &signals_to_wait_for, NULL));
@@ -64,6 +65,11 @@ int parent(pid_t child_pid)
 
         printf("Parent: got signal >>%s<< from %d\n", strsignal(info.si_signo), info.si_pid);
 
+        if (info.si_signo == SIGCHLD) {
+            printf("Parent: child ended, so ending too.\n");
+            return 0;
+        }
+
         printf("Sending SIGINT to child. Signal again within 1 second to terminate.\n");
         ASSERT_SYS_OK(kill(child_pid, SIGINT));
 
@@ -72,7 +78,17 @@ int parent(pid_t child_pid)
             continue;
         else {
             printf("Parent: got second signal >>%s<< from %d\n", strsignal(info.si_signo), info.si_pid);
-            break;
+            
+            if (info.si_signo == SIGCHLD) {
+                printf("Parent: child ended, so ending two.\n");
+                return 0;
+            }
+            else {
+                // Potencjalnie dziecko akurat się zakończy zaraz przed następną
+                // linią? To kill wywali ESRCH (pytanie do laboranta)?.
+                ASSERT_SYS_OK(kill(child_pid, SIGKILL));
+                break;
+            }
         }
     }
     // We won't wait for signals anymore, so we unblock default handlers, just in case.
