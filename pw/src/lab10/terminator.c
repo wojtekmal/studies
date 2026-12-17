@@ -65,6 +65,7 @@ int parent(pid_t child_pid)
         printf("Parent: got signal >>%s<< from %d\n", strsignal(info.si_signo), info.si_pid);
 
         printf("Sending SIGINT to child. Signal again within 1 second to terminate.\n");
+        ASSERT_SYS_OK(kill(child_pid, SIGINT));
 
         int ret = sigtimedwait_seconds(&signals_to_wait_for, &info, 1.0);
         if (ret == -1) // Timeout.
