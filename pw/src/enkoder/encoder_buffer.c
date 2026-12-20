@@ -52,6 +52,7 @@ struct EncoderBuffer {
 
     // Each stage has a worker queue and keeps track of its length.
     pthread_cond_t worker_queues[3];
+    int queue_sizes[3];
 
     // The number of source workers, which still will be filling frames, needs
     // to be kept track of, so that workers from later stages may be notified
@@ -110,6 +111,7 @@ EncoderBuffer* new_encoder_buffer(size_t frame_size, int n_frames, int n_sources
 
         CHECK(pthread_cond_init(b->worker_queues + i, NULL) == 0,
             "Creation of worker queue for stage %d failed.", i);
+        b->queue_sizes[i] = 0;
     }
 
     return b;
@@ -140,11 +142,26 @@ bool there_will_be_work(EncoderBuffer* b, int stage) {
 }
 
 bool ready_for_next_worker(EncoderBuffer* b, int stage) {
+    // Assumes that the mutex is locked.
+
     int prev_stage = (stage + 2) % 3;
     
     return !there_will_be_work(b, stage) ||
         !b->used[b->stage_starts[prev_stage]] &&
         b->stage_lengths[prev_stage] > 0;
+}
+
+int stage_to_signal_because_no_work(EncoderBuffer* b) {
+    // Assumes that the mutex is locked.
+
+    for (int stage = 0; stage < 3; stage++) {
+        if (!there_will_be_work(b, stage) && b->queue_sizes[stage] > 0) {
+            return stage;
+        }
+    }
+
+    // 3 is code for there is no one to signal because the work has finished.
+    return 3;
 }
 
 typedef struct AcquireData {
@@ -161,16 +178,29 @@ AcquireData acquire(EncoderBuffer* b, int stage) {
         "Failed to lock mutex during acquire for stage %d.", stage);
 
     while (!ready_for_next_worker(b, stage)) {
-        CHECK(pthread_cond_wait(b->worker_queues, b->mutex) == 0,
+        b->queue_sizes[stage]++;
+
+        CHECK(pthread_cond_wait(b->worker_queues + stage, b->mutex) == 0,
             "Failed to wait in the worker queue during acquire for stage %d.",
             stage);
+        
+        b->queue_sizes[stage]--;
     }
 
     if (!there_will_be_work(b, stage)) {
-        CHECK(pthread_mutex_unlock(b->mutex) == 0,
-            "Failed to unlock mutex after finding out that there is no more work to be done in stage %d",
-            stage);
-        
+        int next_to_signal = stage_to_signal_because_no_work(b);
+
+        if (next_to_signal < 3) {
+            CHECK(pthread_cond_signal(b->worker_queues + next_to_signal) == 0,
+                "Failed to signal the next worker after finding out that there is no more work to be done in stage %d.",
+                stage);
+        }
+        else {
+            CHECK(pthread_mutex_unlock(b->mutex) == 0,
+                "Failed to unlock mutex after finding out that there is no more work to be done in stage %d.",
+                stage);
+        }
+
         result.first = NULL;
         return result;
     }
@@ -196,14 +226,15 @@ AcquireData acquire(EncoderBuffer* b, int stage) {
 
     b->stage_lengths[stage] += range_length;
 
-    if (ready_for_next_worker(b, stage)) {
+    if (b->queue_sizes[stage] > 0 && ready_for_next_worker(b, stage)) {
         CHECK(pthread_cond_signal(b->worker_queues + stage) == 0,
             "Failed to signal next worker in queue after acquire in stage %d.",
             stage);
+    } else {
+        CHECK(pthread_mutex_unlock(b->mutex) == 0,
+            "Failed to unlock mutex after successful acquire for stage %d.", 
+            stage);
     }
-
-    CHECK(pthread_mutex_unlock(b->mutex) == 0,
-        "Failed to unlock mutex after successful acquire for stage %d.", stage);
 
     result.first = frame_at(b, range_start);
     result.n_frames = range_length;
@@ -227,10 +258,10 @@ void release(EncoderBuffer* b, int stage, FrameRange frame_range) {
         CHECK(pthread_cond_signal(b->worker_queues + next_stage) == 0,
             "Failed to signal first worker in queue after release in stage %d.",
             stage);
+    } else {
+        CHECK(pthread_mutex_unlock(b->mutex) == 0,
+            "Failed to unlock mutex after release for stage %d.", stage);
     }
-
-    CHECK(pthread_mutex_unlock(b->mutex) == 0,
-        "Failed to unlock mutex after release for stage %d.", stage);
 }
 
 NewFrame acquire_for_filling(EncoderBuffer* b, int source_id) {
@@ -244,9 +275,27 @@ void release_from_filling(EncoderBuffer* b, Frame* frame, int source_id) {
     release(b, 0, (FrameRange) { frame, 1 });
 }
 
-void source_finished(EncoderBuffer* b, int source_id) {}
+void source_finished(EncoderBuffer* b, int source_id) {
+    CHECK(pthread_mutex_lock(b->mutex) == 0,
+        "Failed to acquire mutex when source %d finished.", source_id);
 
-Frame* acquire_for_processing(EncoderBuffer* b) { return NULL; }
+    b->n_active_sources--;
+
+    int stage_to_signal = stage_to_signal_because_no_work(b);
+
+    if (stage_to_signal < 3) {
+        CHECK(pthread_cond_signal(b->worker_queues + stage_to_signal) == 0,
+            "Failed to signal first worker when source %d finished.", 
+            source_id);
+    } else {
+        CHECK(pthread_mutex_unlock(b->mutex), 
+            "Failed to unlock mutex when source %d finished.", source_id);
+    }
+}
+
+Frame* acquire_for_processing(EncoderBuffer* b) {
+    return acquire(b, 1).first;
+}
 
 void release_from_processing(EncoderBuffer* b, Frame* frame) { }
 
