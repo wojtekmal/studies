@@ -42,7 +42,7 @@ struct EncoderBuffer {
     bool* used;
 
     // One mutex for all data in the buffer.
-    pthread_mutex_t mutex;
+    pthread_mutex_t* mutex;
 
     // Stage segments are represented by their start (ranges from 0 to
     // n_frames_in_buffer - 1) and length (lengths range from 0 to
@@ -78,6 +78,10 @@ static int frame_to_slot(const EncoderBuffer* b, const Frame* frame) {
     return (int)(offset / b->frame_size);
 }
 
+static int next_slot(const EncoderBuffer* b, int slot, int step_count) {
+    return (slot + step_count) % b->n_frames_in_buffer;
+}
+
 EncoderBuffer* new_encoder_buffer(size_t frame_size, int n_frames, int n_sources) {
     CHECK(frame_size > 0 && n_frames > 0 && n_sources > 0, "Invalid arguments.");
 
@@ -89,12 +93,16 @@ EncoderBuffer* new_encoder_buffer(size_t frame_size, int n_frames, int n_sources
         .frame_size = frame_size,
         .frames = calloc((size_t)n_frames, frame_size),
         .used = calloc((size_t)n_frames, sizeof(bool)),
+        .mutex = malloc(sizeof(pthread_mutex_t)),
         .n_active_sources = n_sources,
         .next_frame_id = 0
     };
+
     CHECK(b->frames != NULL, "Out of memory.");
     CHECK(b->used != NULL, "Out of memory.");
-    CHECK(pthread_mutex_init(&b->mutex, NULL) == 0, 
+    CHECK(b->mutex != NULL, "Out of memory.");
+
+    CHECK(pthread_mutex_init(b->mutex, NULL) == 0, 
         "Creation of mutex for stage failed.");
 
     for (int i = 0; i < 3; i++) {
@@ -112,7 +120,7 @@ EncoderBuffer* new_encoder_buffer(size_t frame_size, int n_frames, int n_sources
 void delete_encoder_buffer(EncoderBuffer* b) {
     free(b->frames);
     free(b->used);
-    pthread_mutex_destroy(&b->mutex);
+    pthread_mutex_destroy(b->mutex);
 
     for (int i = 0; i < 3; i++) {
         pthread_cond_destroy(b->worker_queues + i);
@@ -126,8 +134,8 @@ bool there_will_be_work(EncoderBuffer* b, int stage) {
 
     if (b->n_active_sources > 0) return true;
 
-    for (int prev_stage = 0; prev_stage < stage; prev_stage++) {
-        if (b->stage_lengths[prev_stage] > 0) return true;
+    for (int i = 0; i < stage; i++) {
+        if (b->stage_lengths[i] > 0) return true;
     }
 
     return false;
@@ -141,26 +149,72 @@ typedef struct AcquireData {
 
 AcquireData acquire(EncoderBuffer* b, int stage) {
     AcquireData result;
-
-    // First check if stage 
+    int prev_stage = (stage + 2) % 3;
 
     CHECK(pthread_mutex_lock(b->mutex) == 0,
         "Failed to lock mutex during acquire for stage %d.", stage);
 
-    if (b->no_more_work[stage]) {
+    while (there_will_be_work(b, stage) &&
+        (b->stage_lengths[prev_stage] == 0 || 
+        b->used[b->stage_starts[prev_stage]])) {
+        
+        CHECK(pthread_cond_wait(b->worker_queues, b->mutex) == 0,
+            "Failed to wait in the worker queue during acquire for stage %d.",
+            stage);
+    }
+
+    if (!there_will_be_work(b, stage)) {
+        CHECK(pthread_mutex_unlock(b->mutex) == 0,
+            "Failed to unlock mutex after finding out that there is no more work to be done in stage %d",
+            stage);
+        
         result.first = NULL;
         return result;
     }
 
+    if (stage == 0) result.frame_id = b->next_frame_id++;
+
+    int range_start = b->stage_starts[prev_stage];
+    int range_length = 1;
+
+    if (stage == 2) {
+        while (range_start + range_length < b->n_frames_in_buffer && 
+            !b->used[range_start + range_length]) {
+            
+            range_length++;
+        }
+    }
+
+    b->stage_starts[prev_stage] = next_slot(b, range_start, range_length);
+    b->stage_lengths[prev_stage] -= range_length;
+
+    b->stage_lengths[stage] += range_length;
+
     CHECK(pthread_mutex_unlock(b->mutex) == 0,
-        "Failed to unlock mutex during acquire for stage %d.", stage);
+        "Failed to unlock mutex after successful acquire for stage %d.", stage);
+
+    result.first = frame_at(b, range_start);
+    result.n_frames = range_length;
+
+    return result;
+}
+
+void release(EncoderBuffer* b, int stage, Frame* frame) {
+    int released_slot = frame_to_slot(b, frame);
+
+    
 }
 
 NewFrame acquire_for_filling(EncoderBuffer* b, int source_id) {
     AcquireData data = acquire(b, 0);
+
+    // Assume that a frame is always found for filling.
+    return (NewFrame) { .frame = data.first, .frame_id = data.frame_id };
 }
 
-void release_from_filling(EncoderBuffer* b, Frame* frame, int source_id) { }
+void release_from_filling(EncoderBuffer* b, Frame* frame, int source_id) {
+    release(b, 0, frame);
+}
 
 void source_finished(EncoderBuffer* b, int source_id) { }
 
