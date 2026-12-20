@@ -2,14 +2,11 @@
 
 #include <pthread.h>
 #include <stdlib.h>
+#include <stdbool.h>
 
 #include "err.h"
 
 struct EncoderBuffer {
-    int n_frames_in_buffer;
-    size_t frame_size;
-    Frame* frames;
-
     // Each frame (i.e. position in the frames array) goes through a cycle of
     // three stages:
     // 0 - filling
@@ -26,8 +23,41 @@ struct EncoderBuffer {
     // The reasons for the separation of stages are different. Stage 0 and 1
     // are separated, because frames can be processed only after all previous
     // frames have been filled. Stages 1 and 2 are seperate, because frames
-    // have to be dumped in order.
-    int 
+    // have to be dumped in order. Also there is only one dumping worker, which
+    // means that stage 2 - used may be viewed as a continuous segment, when
+    // mapped onto an infinitely long frame array. All of this suggests a simple
+    // implementation - a cyclic buffer, in which frame_ids are mapped dirrectly
+    // onto array position, so the stages are cycliclly continuous segments of
+    // the array and their lengths sum to n_frames_in_buffer. Transistions
+    // between stages are also quite simple - either workers from the next stage
+    // are waiting, in which case the first frames from the given stage are
+    // transfered to the next stage immediately after they are released, or the
+    // worker queue for the next stage is empty, in which case frames are marked
+    // as ready after they are released. Note the three-fold symmetry; because
+    // of this, much of the below code is reused.
+
+    int n_frames_in_buffer;
+    size_t frame_size;
+    char* frames;
+    bool* used;
+
+    // Stage segments are represented by their start (ranges from 0 to
+    // n_frames_in_buffer - 1) and length (lengths range from 0 to
+    // n_frames_in_buffer and sum up to n_frames_in_buffer).
+    int stage_starts[3];
+    int stage_lengths[3];
+
+    // Each stage needs to be guarded from simultaneous access to the
+    // above data structures. For this each stage has its own mutex. Also each
+    // stage has a worker queue and keeps track of its length.
+    pthread_mutex_t stages_mutexes[3];
+    pthread_cond_t worker_queues;
+    int worker_queue_lengths[3];
+
+    // The number of source workers, which still will be filling frames, needs
+    // to be kept track of, so that workers from later stages may be notified
+    // if there will be no more frames.
+    int n_active_sources;
 };
 
 static Frame* frame_at(const EncoderBuffer* b, int slot)
@@ -57,8 +87,15 @@ EncoderBuffer* new_encoder_buffer(size_t frame_size, int n_frames, int n_sources
         .n_frames_in_buffer = n_frames,
         .frame_size = frame_size,
         .frames = calloc((size_t)n_frames, frame_size),
+        .used = calloc((size_t)n_frames, sizeof(bool)),
+        .n_active_sources = n_sources
     };
     CHECK(b->frames != NULL, "Out of memory.");
+    CHECK(b->used != NULL, "Out of memory.");
+
+    for (int i = 0; i < 3; i++) {
+        
+    }
 
     return b;
 }
