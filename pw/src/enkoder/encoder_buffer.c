@@ -297,7 +297,9 @@ Frame* acquire_for_processing(EncoderBuffer* b) {
     return acquire(b, 1).first;
 }
 
-void release_from_processing(EncoderBuffer* b, Frame* frame) { }
+void release_from_processing(EncoderBuffer* b, Frame* frame) {
+    release(b, 1, (FrameRange) { frame, })
+}
 
 FrameRange acquire_for_dumping(EncoderBuffer* b)
 {
