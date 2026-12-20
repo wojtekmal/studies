@@ -139,6 +139,14 @@ bool there_will_be_work(EncoderBuffer* b, int stage) {
     return false;
 }
 
+bool ready_for_next_worker(EncoderBuffer* b, int stage) {
+    int prev_stage = (stage + 2) % 3;
+    
+    return !there_will_be_work(b, stage) ||
+        !b->used[b->stage_starts[prev_stage]] &&
+        b->stage_lengths[prev_stage] > 0;
+}
+
 typedef struct AcquireData {
     Frame* first;
     int n_frames;
@@ -152,10 +160,7 @@ AcquireData acquire(EncoderBuffer* b, int stage) {
     CHECK(pthread_mutex_lock(b->mutex) == 0,
         "Failed to lock mutex during acquire for stage %d.", stage);
 
-    while (there_will_be_work(b, stage) &&
-        (b->stage_lengths[prev_stage] == 0 || 
-        b->used[b->stage_starts[prev_stage]])) {
-        
+    while (!ready_for_next_worker(b, stage)) {
         CHECK(pthread_cond_wait(b->worker_queues, b->mutex) == 0,
             "Failed to wait in the worker queue during acquire for stage %d.",
             stage);
@@ -191,6 +196,12 @@ AcquireData acquire(EncoderBuffer* b, int stage) {
 
     b->stage_lengths[stage] += range_length;
 
+    if (ready_for_next_worker(b, stage)) {
+        CHECK(pthread_cond_signal(b->worker_queues + stage) == 0,
+            "Failed to signal next worker in queue after acquire in stage %d.",
+            stage);
+    }
+
     CHECK(pthread_mutex_unlock(b->mutex) == 0,
         "Failed to unlock mutex after successful acquire for stage %d.", stage);
 
@@ -212,7 +223,7 @@ void release(EncoderBuffer* b, int stage, FrameRange frame_range) {
         b->used[slot] = false;
     }
 
-    if (released_start == b->stage_starts) {
+    if (released_start == b->stage_starts[stage]) {
         CHECK(pthread_cond_signal(b->worker_queues + next_stage) == 0,
             "Failed to signal first worker in queue after release in stage %d.",
             stage);
@@ -233,7 +244,7 @@ void release_from_filling(EncoderBuffer* b, Frame* frame, int source_id) {
     release(b, 0, (FrameRange) { frame, 1 });
 }
 
-void source_finished(EncoderBuffer* b, int source_id) { }
+void source_finished(EncoderBuffer* b, int source_id) {}
 
 Frame* acquire_for_processing(EncoderBuffer* b) { return NULL; }
 
