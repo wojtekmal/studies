@@ -8,9 +8,26 @@
 struct EncoderBuffer {
     int n_frames_in_buffer;
     size_t frame_size;
-    char* frames;
+    Frame* frames;
 
-    // ...
+    // Each frame (i.e. position in the frames array) goes through a cycle of
+    // three stages:
+    // 0 - filling
+    // 1 - processing
+    // 2 - dumping
+    // Additionally, each stage has two substages, held in a boolean array:
+    // false - ready for the next stage (not used)
+    // true - currently used by a worker
+    // At the beginning all frames are ready for stage 0, so stage 2 - ready.
+    // Note that the specification imposes a simple structure of passing between
+    // stages. Firstly, all three stages are separate, i.e. the contents of the
+    // frames, when plotted by their frame_id, are divided into three continuous
+    // segments representing the respective stages (substages can still mix).
+    // The reasons for the separation of stages are different. Stage 0 and 1
+    // are separated, because frames can be processed only after all previous
+    // frames have been filled. Stages 1 and 2 are seperate, because frames
+    // have to be dumped in order.
+    int 
 };
 
 static Frame* frame_at(const EncoderBuffer* b, int slot)
