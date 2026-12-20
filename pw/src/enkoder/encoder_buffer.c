@@ -52,7 +52,6 @@ struct EncoderBuffer {
 
     // Each stage has a worker queue and keeps track of its length.
     pthread_cond_t worker_queues[3];
-    int worker_queue_lengths[3];
 
     // The number of source workers, which still will be filling frames, needs
     // to be kept track of, so that workers from later stages may be notified
@@ -78,7 +77,7 @@ static int frame_to_slot(const EncoderBuffer* b, const Frame* frame) {
     return (int)(offset / b->frame_size);
 }
 
-static int next_slot(const EncoderBuffer* b, int slot, int step_count) {
+static int cyclic_add(const EncoderBuffer* b, int slot, int step_count) {
     return (slot + step_count) % b->n_frames_in_buffer;
 }
 
@@ -111,7 +110,6 @@ EncoderBuffer* new_encoder_buffer(size_t frame_size, int n_frames, int n_sources
 
         CHECK(pthread_cond_init(b->worker_queues + i, NULL) == 0,
             "Creation of worker queue for stage %d failed.", i);
-        b->worker_queue_lengths[i] = 0;
     }
 
     return b;
@@ -175,17 +173,20 @@ AcquireData acquire(EncoderBuffer* b, int stage) {
     if (stage == 0) result.frame_id = b->next_frame_id++;
 
     int range_start = b->stage_starts[prev_stage];
-    int range_length = 1;
+    int range_finish = range_start + 1;
+    b->used[range_start] = true;
 
     if (stage == 2) {
-        while (range_start + range_length < b->n_frames_in_buffer && 
-            !b->used[range_start + range_length]) {
-            
-            range_length++;
+        while (range_finish < b->n_frames_in_buffer && !b->used[range_finish]) {
+            b->used[range_finish] = true;
+            range_finish++;
         }
     }
 
-    b->stage_starts[prev_stage] = next_slot(b, range_start, range_length);
+    int range_length = range_finish - range_start;
+
+    // Not just range_finish, because range_finish may be past-the-end.
+    b->stage_starts[prev_stage] = cyclic_add(b, range_start, range_length);
     b->stage_lengths[prev_stage] -= range_length;
 
     b->stage_lengths[stage] += range_length;
@@ -199,10 +200,26 @@ AcquireData acquire(EncoderBuffer* b, int stage) {
     return result;
 }
 
-void release(EncoderBuffer* b, int stage, Frame* frame) {
-    int released_slot = frame_to_slot(b, frame);
+void release(EncoderBuffer* b, int stage, FrameRange frame_range) {
+    int released_start = frame_to_slot(b, frame_range.first);
+    int released_finish = released_start + frame_range.n_frames;
+    int next_stage = (stage + 1) % 3;
 
-    
+    CHECK(pthread_mutex_lock(b->mutex) == 0,
+        "Failed to lock mutex during release for stage %d.", stage);
+
+    for (int slot = released_start; slot < released_finish; slot++) {
+        b->used[slot] = false;
+    }
+
+    if (released_start == b->stage_starts) {
+        CHECK(pthread_cond_signal(b->worker_queues + next_stage) == 0,
+            "Failed to signal first worker in queue after release in stage %d.",
+            stage);
+    }
+
+    CHECK(pthread_mutex_unlock(b->mutex) == 0,
+        "Failed to unlock mutex after release for stage %d.", stage);
 }
 
 NewFrame acquire_for_filling(EncoderBuffer* b, int source_id) {
@@ -213,7 +230,7 @@ NewFrame acquire_for_filling(EncoderBuffer* b, int source_id) {
 }
 
 void release_from_filling(EncoderBuffer* b, Frame* frame, int source_id) {
-    release(b, 0, frame);
+    release(b, 0, (FrameRange) { frame, 1 });
 }
 
 void source_finished(EncoderBuffer* b, int source_id) { }
