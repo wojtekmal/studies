@@ -56,21 +56,22 @@ struct EncoderBuffer {
 
     // The number of source workers, which still will be filling frames, needs
     // to be kept track of, so that workers from later stages may be notified
-    // if there will be no more frames.
+    // if there will be no more frames. Each stage also has a switch to remember
+    // if there will be no more work in a given stage. These are guarded by the
+    // respective mutexes.
     int n_active_sources;
+    bool no_more_work[3];
 
     // The number of frame_ids (= the next frame id) needs to be kept track of
-    // in order to assign new frame ids.
+    // in order to assign new frame ids. Guarded by the stage 0 mutex.
     int next_frame_id;
 };
 
-static Frame* frame_at(const EncoderBuffer* b, int slot)
-{
+static Frame* frame_at(const EncoderBuffer* b, int slot) {
     return (Frame*)(b->frames + (ptrdiff_t)slot * b->frame_size);
 }
 
-static int frame_to_slot(const EncoderBuffer* b, const Frame* frame)
-{
+static int frame_to_slot(const EncoderBuffer* b, const Frame* frame) {
     const char* p = (const char*)frame;
     ptrdiff_t offset = (p - b->frames);
     CHECK(offset >= 0 && offset < (ptrdiff_t)b->n_frames_in_buffer * (ptrdiff_t)b->frame_size,
@@ -80,8 +81,7 @@ static int frame_to_slot(const EncoderBuffer* b, const Frame* frame)
     return (int)(offset / b->frame_size);
 }
 
-EncoderBuffer* new_encoder_buffer(size_t frame_size, int n_frames, int n_sources)
-{
+EncoderBuffer* new_encoder_buffer(size_t frame_size, int n_frames, int n_sources) {
     CHECK(frame_size > 0 && n_frames > 0 && n_sources > 0, "Invalid arguments.");
 
     EncoderBuffer* b = malloc(sizeof(EncoderBuffer));
@@ -107,6 +107,8 @@ EncoderBuffer* new_encoder_buffer(size_t frame_size, int n_frames, int n_sources
         CHECK(pthread_cond_init(b->worker_queues + i, NULL) == 0,
             "Creation of worker queue for stage %d failed.", i);
         b->worker_queue_lengths[i] = 0;
+
+        b->no_more_work[i] = false;
     }
 
     return b;
@@ -124,8 +126,31 @@ void delete_encoder_buffer(EncoderBuffer* b) {
     free(b);
 }
 
+typedef struct AcquireData {
+    Frame* first;
+    int n_frames;
+    int frame_id; // Only valid if acquire_for_filling.
+} AcquireData;
+
+AcquireData acquire(EncoderBuffer* b, int stage) {
+    AcquireData result;
+
+    // First check if stage 
+
+    CHECK(pthread_mutex_lock(b->stage_mutexes + stage) == 0,
+        "Failed to lock mutex during acquire for stage %d.", stage);
+
+    if (b->no_more_work[stage]) {
+        result.first = NULL;
+        return result;
+    }
+
+    CHECK(pthread_mutex_unlock(b->stage_mutexes + stage) == 0,
+        "Failed to unlock mutex during acquire for stage %d.", stage);
+}
+
 NewFrame acquire_for_filling(EncoderBuffer* b, int source_id) {
-    FrameRange range = acquire()
+    AcquireData data = acquire(b, 0);
 }
 
 void release_from_filling(EncoderBuffer* b, Frame* frame, int source_id) { }
