@@ -41,26 +41,23 @@ struct EncoderBuffer {
     char* frames;
     bool* used;
 
+    // One mutex for all data in the buffer.
+    pthread_mutex_t mutex;
+
     // Stage segments are represented by their start (ranges from 0 to
     // n_frames_in_buffer - 1) and length (lengths range from 0 to
     // n_frames_in_buffer and sum up to n_frames_in_buffer).
     int stage_starts[3];
     int stage_lengths[3];
 
-    // Each stage needs to be guarded from simultaneous access to the
-    // above data structures. For this each stage has its own mutex. Also each
-    // stage has a worker queue and keeps track of its length.
-    pthread_mutex_t stage_mutexes[3];
+    // Each stage has a worker queue and keeps track of its length.
     pthread_cond_t worker_queues[3];
     int worker_queue_lengths[3];
 
     // The number of source workers, which still will be filling frames, needs
     // to be kept track of, so that workers from later stages may be notified
-    // if there will be no more frames. Each stage also has a switch to remember
-    // if there will be no more work in a given stage. These are guarded by the
-    // respective mutexes.
+    // if there will be no more frames.
     int n_active_sources;
-    bool no_more_work[3];
 
     // The number of frame_ids (= the next frame id) needs to be kept track of
     // in order to assign new frame ids. Guarded by the stage 0 mutex.
@@ -97,18 +94,16 @@ EncoderBuffer* new_encoder_buffer(size_t frame_size, int n_frames, int n_sources
     };
     CHECK(b->frames != NULL, "Out of memory.");
     CHECK(b->used != NULL, "Out of memory.");
+    CHECK(pthread_mutex_init(&b->mutex, NULL) == 0, 
+        "Creation of mutex for stage failed.");
 
     for (int i = 0; i < 3; i++) {
         b->stage_starts[i] = 0;
         b->stage_lengths[i] = (i == 2) ? n_frames : 0;
 
-        CHECK(pthread_mutex_init(b->stage_mutexes + i, NULL) == 0, 
-            "Creation of mutex for stage %d failed.", i);
         CHECK(pthread_cond_init(b->worker_queues + i, NULL) == 0,
             "Creation of worker queue for stage %d failed.", i);
         b->worker_queue_lengths[i] = 0;
-
-        b->no_more_work[i] = false;
     }
 
     return b;
@@ -117,13 +112,25 @@ EncoderBuffer* new_encoder_buffer(size_t frame_size, int n_frames, int n_sources
 void delete_encoder_buffer(EncoderBuffer* b) {
     free(b->frames);
     free(b->used);
+    pthread_mutex_destroy(&b->mutex);
 
     for (int i = 0; i < 3; i++) {
-        pthread_mutex_destroy(b->stage_mutexes + i);
         pthread_cond_destroy(b->worker_queues + i);
     }
 
     free(b);
+}
+
+bool there_will_be_work(EncoderBuffer* b, int stage) {
+    // Assumes that the mutex is locked.
+
+    if (b->n_active_sources > 0) return true;
+
+    for (int prev_stage = 0; prev_stage < stage; prev_stage++) {
+        if (b->stage_lengths[prev_stage] > 0) return true;
+    }
+
+    return false;
 }
 
 typedef struct AcquireData {
@@ -137,7 +144,7 @@ AcquireData acquire(EncoderBuffer* b, int stage) {
 
     // First check if stage 
 
-    CHECK(pthread_mutex_lock(b->stage_mutexes + stage) == 0,
+    CHECK(pthread_mutex_lock(b->mutex) == 0,
         "Failed to lock mutex during acquire for stage %d.", stage);
 
     if (b->no_more_work[stage]) {
@@ -145,7 +152,7 @@ AcquireData acquire(EncoderBuffer* b, int stage) {
         return result;
     }
 
-    CHECK(pthread_mutex_unlock(b->stage_mutexes + stage) == 0,
+    CHECK(pthread_mutex_unlock(b->mutex) == 0,
         "Failed to unlock mutex during acquire for stage %d.", stage);
 }
 
