@@ -50,14 +50,18 @@ struct EncoderBuffer {
     // Each stage needs to be guarded from simultaneous access to the
     // above data structures. For this each stage has its own mutex. Also each
     // stage has a worker queue and keeps track of its length.
-    pthread_mutex_t stages_mutexes[3];
-    pthread_cond_t worker_queues;
+    pthread_mutex_t stage_mutexes[3];
+    pthread_cond_t worker_queues[3];
     int worker_queue_lengths[3];
 
     // The number of source workers, which still will be filling frames, needs
     // to be kept track of, so that workers from later stages may be notified
     // if there will be no more frames.
     int n_active_sources;
+
+    // The number of frame_ids (= the next frame id) needs to be kept track of
+    // in order to assign new frame ids.
+    int next_frame_id;
 };
 
 static Frame* frame_at(const EncoderBuffer* b, int slot)
@@ -88,23 +92,40 @@ EncoderBuffer* new_encoder_buffer(size_t frame_size, int n_frames, int n_sources
         .frame_size = frame_size,
         .frames = calloc((size_t)n_frames, frame_size),
         .used = calloc((size_t)n_frames, sizeof(bool)),
-        .n_active_sources = n_sources
+        .n_active_sources = n_sources,
+        .next_frame_id = 0
     };
     CHECK(b->frames != NULL, "Out of memory.");
     CHECK(b->used != NULL, "Out of memory.");
 
     for (int i = 0; i < 3; i++) {
-        
+        b->stage_starts[i] = 0;
+        b->stage_lengths[i] = (i == 2) ? n_frames : 0;
+
+        CHECK(pthread_mutex_init(b->stage_mutexes + i, NULL) == 0, 
+            "Creation of mutex for stage %d failed.", i);
+        CHECK(pthread_cond_init(b->worker_queues + i, NULL) == 0,
+            "Creation of worker queue for stage %d failed.", i);
+        b->worker_queue_lengths[i] = 0;
     }
 
     return b;
 }
 
-void delete_encoder_buffer(EncoderBuffer* b) { }
+void delete_encoder_buffer(EncoderBuffer* b) {
+    free(b->frames);
+    free(b->used);
 
-NewFrame acquire_for_filling(EncoderBuffer* b, int source_id)
-{
-    return (NewFrame) { .frame = NULL, .frame_id = 0 };
+    for (int i = 0; i < 3; i++) {
+        pthread_mutex_destroy(b->stage_mutexes + i);
+        pthread_cond_destroy(b->worker_queues + i);
+    }
+
+    free(b);
+}
+
+NewFrame acquire_for_filling(EncoderBuffer* b, int source_id) {
+    FrameRange range = acquire()
 }
 
 void release_from_filling(EncoderBuffer* b, Frame* frame, int source_id) { }
