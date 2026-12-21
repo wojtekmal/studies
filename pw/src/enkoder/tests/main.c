@@ -51,14 +51,14 @@ int main(void)
 {
     const ExecutorConfig config = {
         .frame_size = sizeof(Frame),
-        .n_frames_in_buffer = 100,
+        .n_frames_in_buffer = 3,
         .n_sources = 2,
-        .n_workers = 10,
+        .n_workers = 2,
     };
 
     ExampleContext ctx = {
         .n_sources = config.n_sources,
-        .n_frames_per_source = 1000,
+        .n_frames_per_source = 3,
         .next_frame_id = 0,
     };
 
