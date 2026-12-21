@@ -311,7 +311,7 @@ void release(EncoderBuffer* b, int stage, FrameRange frame_range)
     // immediately after it's released. If so, signal this worker. Otherwise
     // unlock the mutex.
 
-    if (released_start == b->stage_starts[stage]) {
+    if (b->queue_sizes[next_stage] > 0 && released_start == b->stage_starts[stage]) {
         CHECK(pthread_cond_signal(b->worker_queues + next_stage) == 0,
             "Failed to signal first worker in queue after release in stage %d.", stage);
     } else {
