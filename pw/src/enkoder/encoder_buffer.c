@@ -350,7 +350,7 @@ void source_finished(EncoderBuffer* b, int source_id)
             "Failed to signal first worker when source %d finished.", source_id);
     }
 
-    CHECK(pthread_mutex_unlock(b->mutex), "Failed to unlock mutex when source %d finished.",
+    CHECK(pthread_mutex_unlock(b->mutex) == 0, "Failed to unlock mutex when source %d finished.",
         source_id);
 }
 
