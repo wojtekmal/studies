@@ -1,3 +1,0 @@
-/home/wojtekmal/studies/pw/src/enkoder/tests/CMakeFiles/main.dir
-/home/wojtekmal/studies/pw/src/enkoder/tests/CMakeFiles/edit_cache.dir
-/home/wojtekmal/studies/pw/src/enkoder/tests/CMakeFiles/rebuild_cache.dir
