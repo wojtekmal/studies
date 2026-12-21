@@ -64,6 +64,11 @@ struct EncoderBuffer {
     int next_frame_id;
 };
 
+static const int STAGE_FILL = 0;
+static const int STAGE_PROCESS = 1;
+static const int STAGE_DUMP = 2;
+static const int STAGE_NULL = 3;
+
 static Frame* frame_at(const EncoderBuffer* b, int slot) {
     return (Frame*)(b->frames + (ptrdiff_t)slot * b->frame_size);
 }
@@ -103,7 +108,7 @@ EncoderBuffer* new_encoder_buffer(size_t frame_size, int n_frames, int n_sources
 
     for (int i = 0; i < 3; i++) {
         b->stage_starts[i] = 0;
-        b->stage_lengths[i] = (i == 2) ? n_frames : 0;
+        b->stage_lengths[i] = (i == STAGE_DUMP) ? n_frames : 0;
 
         CHECK(pthread_cond_init(b->worker_queues + i, NULL) == 0,
             "Creation of worker queue for stage %d failed.", i);
@@ -149,13 +154,14 @@ bool ready_for_next_worker(EncoderBuffer* b, int stage) {
     int prev_stage = (stage + 2) % 3;
     
     return !there_will_be_work(b, stage) ||
-        !b->used[b->stage_starts[prev_stage]] &&
-        b->stage_lengths[prev_stage] > 0;
+        (!b->used[b->stage_starts[prev_stage]] &&
+        b->stage_lengths[prev_stage] > 0);
 }
 
 int stage_to_signal_because_no_work(EncoderBuffer* b) {
     // Returns a stage in which a worker should be signaled, because there
-    // will be no more work in that stage. If no such stage exists, returns 3.
+    // will be no more work in that stage. If no such stage exists, returns 
+    // STAGE_NULL.
     // Assumes that the mutex is locked.
 
     for (int stage = 0; stage < 3; stage++) {
@@ -164,7 +170,7 @@ int stage_to_signal_because_no_work(EncoderBuffer* b) {
         }
     }
 
-    return 3;
+    return STAGE_NULL;
 }
 
 typedef struct AcquireData {
@@ -209,7 +215,7 @@ AcquireData acquire(EncoderBuffer* b, int stage) {
         // no more work for them, then notify them.
         int next_to_signal = stage_to_signal_because_no_work(b);
 
-        if (next_to_signal < 3) {
+        if (next_to_signal != STAGE_NULL) {
             CHECK(pthread_cond_signal(b->worker_queues + next_to_signal) == 0,
                 "Failed to signal the next worker after finding out that there is no more work to be done in stage %d.",
                 stage);
@@ -226,8 +232,8 @@ AcquireData acquire(EncoderBuffer* b, int stage) {
         return result;
     }
 
-    // Specific of stage 0 - the frame_id needs to be returned..
-    if (stage == 0) result.frame_id = b->next_frame_id++;
+    // Specific of filling stage - the frame_id needs to be returned..
+    if (stage == STAGE_FILL) result.frame_id = b->next_frame_id++;
 
     // [range_start, range_finish) is the segment of the buffer which we return.
     // Note that range_start < range_finish, i.e. range_finish doesn't wrap
@@ -236,8 +242,8 @@ AcquireData acquire(EncoderBuffer* b, int stage) {
     int range_finish = range_start + 1;
     b->used[range_start] = true;
 
-    if (stage == 2) {
-        // Specific of stage 2 - the range should be extended as far as
+    if (stage == STAGE_DUMP) {
+        // Specific of dumping stage - the range should be extended as far as
         // possible, meaning as long as it doesn't extend beyond either the
         // buffer and the stage segment, and as long as the frames are ready.
 
@@ -310,7 +316,7 @@ void release(EncoderBuffer* b, int stage, FrameRange frame_range) {
 }
 
 NewFrame acquire_for_filling(EncoderBuffer* b, int source_id) {
-    AcquireData data = acquire(b, 0);
+    AcquireData data = acquire(b, STAGE_FILL);
 
     // Assume that a frame is always found for filling, meaning that
     // data.frame_id is valid.
@@ -318,7 +324,7 @@ NewFrame acquire_for_filling(EncoderBuffer* b, int source_id) {
 }
 
 void release_from_filling(EncoderBuffer* b, Frame* frame, int source_id) {
-    release(b, 0, (FrameRange) { frame, 1 });
+    release(b, STAGE_FILL, (FrameRange) { frame, 1 });
 }
 
 void source_finished(EncoderBuffer* b, int source_id) {
@@ -327,9 +333,11 @@ void source_finished(EncoderBuffer* b, int source_id) {
 
     b->n_active_sources--;
 
+    // If a worker should be signaled about how there will be no more work, then
+    // signal him. Otherwise unlock the mutex.
     int stage_to_signal = stage_to_signal_because_no_work(b);
 
-    if (stage_to_signal < 3) {
+    if (stage_to_signal != STAGE_NULL) {
         CHECK(pthread_cond_signal(b->worker_queues + stage_to_signal) == 0,
             "Failed to signal first worker when source %d finished.", 
             source_id);
@@ -340,19 +348,19 @@ void source_finished(EncoderBuffer* b, int source_id) {
 }
 
 Frame* acquire_for_processing(EncoderBuffer* b) {
-    return acquire(b, 1).first;
+    return acquire(b, STAGE_PROCESS).first;
 }
 
 void release_from_processing(EncoderBuffer* b, Frame* frame) {
-    release(b, 1, (FrameRange) { frame, 1 });
+    release(b, STAGE_PROCESS, (FrameRange) { frame, 1 });
 }
 
 FrameRange acquire_for_dumping(EncoderBuffer* b) {
-    AcquireData data = acquire(b, 2);
+    AcquireData data = acquire(b, STAGE_DUMP);
 
     return (FrameRange) { data.first, data.n_frames };
 }
 
 void release_from_dumping(EncoderBuffer* b, FrameRange range) {
-    release(b, 2, range);
+    release(b, STAGE_DUMP, range);
 }

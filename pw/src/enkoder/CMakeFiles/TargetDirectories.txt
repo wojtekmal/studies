@@ -1,0 +1,11 @@
+/home/wojtekmal/studies/pw/src/enkoder/CMakeFiles/err.dir
+/home/wojtekmal/studies/pw/src/enkoder/CMakeFiles/encoder_buffer.dir
+/home/wojtekmal/studies/pw/src/enkoder/CMakeFiles/executor.dir
+/home/wojtekmal/studies/pw/src/enkoder/CMakeFiles/snapshot.dir
+/home/wojtekmal/studies/pw/src/enkoder/CMakeFiles/test.dir
+/home/wojtekmal/studies/pw/src/enkoder/CMakeFiles/edit_cache.dir
+/home/wojtekmal/studies/pw/src/enkoder/CMakeFiles/rebuild_cache.dir
+/home/wojtekmal/studies/pw/src/enkoder/tests/CMakeFiles/main.dir
+/home/wojtekmal/studies/pw/src/enkoder/tests/CMakeFiles/test.dir
+/home/wojtekmal/studies/pw/src/enkoder/tests/CMakeFiles/edit_cache.dir
+/home/wojtekmal/studies/pw/src/enkoder/tests/CMakeFiles/rebuild_cache.dir
