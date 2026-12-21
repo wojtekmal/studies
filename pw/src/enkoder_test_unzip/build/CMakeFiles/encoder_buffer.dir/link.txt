@@ -1,0 +1,2 @@
+/usr/bin/ar qc libencoder_buffer.a CMakeFiles/encoder_buffer.dir/encoder_buffer.c.o
+/usr/bin/ranlib libencoder_buffer.a

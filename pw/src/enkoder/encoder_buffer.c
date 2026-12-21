@@ -316,8 +316,8 @@ void release(EncoderBuffer* b, int stage, FrameRange frame_range)
             "Failed to signal first worker in queue after release in stage %d.", stage);
     }
 
-    CHECK(pthread_mutex_unlock(b->mutex) == 0,
-        "Failed to unlock mutex after release for stage %d.", stage);
+    CHECK(pthread_mutex_unlock(b->mutex) == 0, "Failed to unlock mutex after release for stage %d.",
+        stage);
 }
 
 NewFrame acquire_for_filling(EncoderBuffer* b, int source_id)

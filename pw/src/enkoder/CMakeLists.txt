@@ -5,7 +5,7 @@ set(CMAKE_CXX_STANDARD "17")
 set(CMAKE_C_STANDARD "17")
 set(CMAKE_C_EXTENSIONS ON)  # -std=gnu17 rather than -std=c17.
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)  # For clang-tidy.
-set(CMAKE_C_FLAGS "-g -Wall -Wextra -Wno-sign-compare -Wno-unused-parameter -pthread -fsanitize=thread -fsanitize=undefined")
+set(CMAKE_C_FLAGS "-g -Wall -Wextra -Wno-sign-compare -Wno-unused-parameter -pthread")
 
 set(THREADS_PREFER_PTHREAD_FLAG TRUE)
 find_package(Threads REQUIRED)
