@@ -31,10 +31,7 @@ static bool example_after_fill(void* ctx, int source_id, int index)
     return index + 1 < ((const ExampleContext*)ctx)->n_frames_per_source;
 }
 
-static void example_process(void* ctx, Frame* frame)
-{
-    frame->frame_id = -frame->frame_id;
-}
+static void example_process(void* ctx, Frame* frame) { frame->frame_id = -frame->frame_id; }
 
 static void example_dump(void* ctx, FrameRange range)
 {

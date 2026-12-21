@@ -1,8 +1,8 @@
 #include "encoder_buffer.h"
 
 #include <pthread.h>
-#include <stdlib.h>
 #include <stdbool.h>
+#include <stdlib.h>
 
 #include "err.h"
 
@@ -69,11 +69,13 @@ static const int STAGE_PROCESS = 1;
 static const int STAGE_DUMP = 2;
 static const int STAGE_NULL = 3;
 
-static Frame* frame_at(const EncoderBuffer* b, int slot) {
+static Frame* frame_at(const EncoderBuffer* b, int slot)
+{
     return (Frame*)(b->frames + (ptrdiff_t)slot * b->frame_size);
 }
 
-static int frame_to_slot(const EncoderBuffer* b, const Frame* frame) {
+static int frame_to_slot(const EncoderBuffer* b, const Frame* frame)
+{
     const char* p = (const char*)frame;
     ptrdiff_t offset = (p - b->frames);
     CHECK(offset >= 0 && offset < (ptrdiff_t)b->n_frames_in_buffer * (ptrdiff_t)b->frame_size,
@@ -83,28 +85,26 @@ static int frame_to_slot(const EncoderBuffer* b, const Frame* frame) {
     return (int)(offset / b->frame_size);
 }
 
-EncoderBuffer* new_encoder_buffer(size_t frame_size, int n_frames, int n_sources) {
+EncoderBuffer* new_encoder_buffer(size_t frame_size, int n_frames, int n_sources)
+{
     CHECK(frame_size > 0 && n_frames > 0 && n_sources > 0, "Invalid arguments.");
 
     EncoderBuffer* b = malloc(sizeof(EncoderBuffer));
     CHECK(b != NULL, "Out of memory.");
 
-    *b = (EncoderBuffer) {
-        .n_frames_in_buffer = n_frames,
+    *b = (EncoderBuffer) { .n_frames_in_buffer = n_frames,
         .frame_size = frame_size,
         .frames = calloc((size_t)n_frames, frame_size),
         .used = calloc((size_t)n_frames, sizeof(bool)),
         .mutex = malloc(sizeof(pthread_mutex_t)),
         .n_active_sources = n_sources,
-        .next_frame_id = 0
-    };
+        .next_frame_id = 0 };
 
     CHECK(b->frames != NULL, "Out of memory.");
     CHECK(b->used != NULL, "Out of memory.");
     CHECK(b->mutex != NULL, "Out of memory.");
 
-    CHECK(pthread_mutex_init(b->mutex, NULL) == 0, 
-        "Creation of mutex for stage failed.");
+    CHECK(pthread_mutex_init(b->mutex, NULL) == 0, "Creation of mutex for stage failed.");
 
     for (int i = 0; i < 3; i++) {
         b->stage_starts[i] = 0;
@@ -118,7 +118,8 @@ EncoderBuffer* new_encoder_buffer(size_t frame_size, int n_frames, int n_sources
     return b;
 }
 
-void delete_encoder_buffer(EncoderBuffer* b) {
+void delete_encoder_buffer(EncoderBuffer* b)
+{
     free(b->frames);
     free(b->used);
     pthread_mutex_destroy(b->mutex);
@@ -131,36 +132,40 @@ void delete_encoder_buffer(EncoderBuffer* b) {
     free(b);
 }
 
-bool there_will_be_work(EncoderBuffer* b, int stage) {
+bool there_will_be_work(EncoderBuffer* b, int stage)
+{
     // For a given stage, returns true if at some point in the future, frames
     // may be transfered into this stage. If not, then workers in this stage
     // have to be notified about this fact.
     // Assumes that the mutex is locked.
 
-    if (b->n_active_sources > 0) return true;
+    if (b->n_active_sources > 0)
+        return true;
 
     for (int i = 0; i < stage; i++) {
-        if (b->stage_lengths[i] > 0) return true;
+        if (b->stage_lengths[i] > 0)
+            return true;
     }
 
     return false;
 }
 
-bool ready_for_next_worker(EncoderBuffer* b, int stage) {
+bool ready_for_next_worker(EncoderBuffer* b, int stage)
+{
     // Returns false if the a worker of the given stage should wait in the
     // respective queue instead of starting work immediately.
     // Assumes that the mutex is locked.
 
     int prev_stage = (stage + 2) % 3;
-    
-    return !there_will_be_work(b, stage) ||
-        (!b->used[b->stage_starts[prev_stage]] &&
-        b->stage_lengths[prev_stage] > 0);
+
+    return !there_will_be_work(b, stage)
+        || (!b->used[b->stage_starts[prev_stage]] && b->stage_lengths[prev_stage] > 0);
 }
 
-int stage_to_signal_because_no_work(EncoderBuffer* b) {
+int stage_to_signal_because_no_work(EncoderBuffer* b)
+{
     // Returns a stage in which a worker should be signaled, because there
-    // will be no more work in that stage. If no such stage exists, returns 
+    // will be no more work in that stage. If no such stage exists, returns
     // STAGE_NULL.
     // Assumes that the mutex is locked.
 
@@ -181,7 +186,8 @@ typedef struct AcquireData {
     int frame_id; // Only valid if acquire_for_filling.
 } AcquireData;
 
-AcquireData acquire(EncoderBuffer* b, int stage) {
+AcquireData acquire(EncoderBuffer* b, int stage)
+{
     // A general function which does each acquire, based on the stage. Because
     // of the high symmetry, only a small part of the below code is conditional
     // on the value of stage (if stage == ...).
@@ -189,8 +195,8 @@ AcquireData acquire(EncoderBuffer* b, int stage) {
     AcquireData result;
     int prev_stage = (stage + 2) % 3;
 
-    CHECK(pthread_mutex_lock(b->mutex) == 0,
-        "Failed to lock mutex during acquire for stage %d.", stage);
+    CHECK(pthread_mutex_lock(b->mutex) == 0, "Failed to lock mutex during acquire for stage %d.",
+        stage);
 
     while (!ready_for_next_worker(b, stage)) {
         // Wait in the queue while the worker should wait. It should wait if
@@ -200,9 +206,8 @@ AcquireData acquire(EncoderBuffer* b, int stage) {
         b->queue_sizes[stage]++;
 
         CHECK(pthread_cond_wait(b->worker_queues + stage, b->mutex) == 0,
-            "Failed to wait in the worker queue during acquire for stage %d.",
-            stage);
-        
+            "Failed to wait in the worker queue during acquire for stage %d.", stage);
+
         b->queue_sizes[stage]--;
     }
 
@@ -217,12 +222,13 @@ AcquireData acquire(EncoderBuffer* b, int stage) {
 
         if (next_to_signal != STAGE_NULL) {
             CHECK(pthread_cond_signal(b->worker_queues + next_to_signal) == 0,
-                "Failed to signal the next worker after finding out that there is no more work to be done in stage %d.",
+                "Failed to signal the next worker after finding out that there is no more work to "
+                "be done in stage %d.",
                 stage);
-        }
-        else {
+        } else {
             CHECK(pthread_mutex_unlock(b->mutex) == 0,
-                "Failed to unlock mutex after finding out that there is no more work to be done in stage %d.",
+                "Failed to unlock mutex after finding out that there is no more work to be done in "
+                "stage %d.",
                 stage);
         }
 
@@ -233,7 +239,8 @@ AcquireData acquire(EncoderBuffer* b, int stage) {
     }
 
     // Specific of filling stage - the frame_id needs to be returned..
-    if (stage == STAGE_FILL) result.frame_id = b->next_frame_id++;
+    if (stage == STAGE_FILL)
+        result.frame_id = b->next_frame_id++;
 
     // [range_start, range_finish) is the segment of the buffer which we return.
     // Note that range_start < range_finish, i.e. range_finish doesn't wrap
@@ -247,8 +254,8 @@ AcquireData acquire(EncoderBuffer* b, int stage) {
         // possible, meaning as long as it doesn't extend beyond either the
         // buffer and the stage segment, and as long as the frames are ready.
 
-        while (range_finish < b->n_frames_in_buffer && !b->used[range_finish] &&
-            range_finish - range_start < b->stage_lengths[prev_stage]) {
+        while (range_finish < b->n_frames_in_buffer && !b->used[range_finish]
+            && range_finish - range_start < b->stage_lengths[prev_stage]) {
             b->used[range_finish] = true;
             range_finish++;
         }
@@ -268,12 +275,10 @@ AcquireData acquire(EncoderBuffer* b, int stage) {
 
     if (b->queue_sizes[stage] > 0 && ready_for_next_worker(b, stage)) {
         CHECK(pthread_cond_signal(b->worker_queues + stage) == 0,
-            "Failed to signal next worker in queue after acquire in stage %d.",
-            stage);
+            "Failed to signal next worker in queue after acquire in stage %d.", stage);
     } else {
         CHECK(pthread_mutex_unlock(b->mutex) == 0,
-            "Failed to unlock mutex after successful acquire for stage %d.", 
-            stage);
+            "Failed to unlock mutex after successful acquire for stage %d.", stage);
     }
 
     result.first = frame_at(b, range_start);
@@ -282,7 +287,8 @@ AcquireData acquire(EncoderBuffer* b, int stage) {
     return result;
 }
 
-void release(EncoderBuffer* b, int stage, FrameRange frame_range) {
+void release(EncoderBuffer* b, int stage, FrameRange frame_range)
+{
     // A general function which does each release based on the stage. Because
     // of the high symmetry, the below code is not conditional on the value
     // of stage.
@@ -294,8 +300,8 @@ void release(EncoderBuffer* b, int stage, FrameRange frame_range) {
     // Start with locking the mutex and marking all slots in the range as not
     // used.
 
-    CHECK(pthread_mutex_lock(b->mutex) == 0,
-        "Failed to lock mutex during release for stage %d.", stage);
+    CHECK(pthread_mutex_lock(b->mutex) == 0, "Failed to lock mutex during release for stage %d.",
+        stage);
 
     for (int slot = released_start; slot < released_finish; slot++) {
         b->used[slot] = false;
@@ -307,15 +313,15 @@ void release(EncoderBuffer* b, int stage, FrameRange frame_range) {
 
     if (released_start == b->stage_starts[stage]) {
         CHECK(pthread_cond_signal(b->worker_queues + next_stage) == 0,
-            "Failed to signal first worker in queue after release in stage %d.",
-            stage);
+            "Failed to signal first worker in queue after release in stage %d.", stage);
     } else {
         CHECK(pthread_mutex_unlock(b->mutex) == 0,
             "Failed to unlock mutex after release for stage %d.", stage);
     }
 }
 
-NewFrame acquire_for_filling(EncoderBuffer* b, int source_id) {
+NewFrame acquire_for_filling(EncoderBuffer* b, int source_id)
+{
     AcquireData data = acquire(b, STAGE_FILL);
 
     // Assume that a frame is always found for filling, meaning that
@@ -323,13 +329,15 @@ NewFrame acquire_for_filling(EncoderBuffer* b, int source_id) {
     return (NewFrame) { .frame = data.first, .frame_id = data.frame_id };
 }
 
-void release_from_filling(EncoderBuffer* b, Frame* frame, int source_id) {
+void release_from_filling(EncoderBuffer* b, Frame* frame, int source_id)
+{
     release(b, STAGE_FILL, (FrameRange) { frame, 1 });
 }
 
-void source_finished(EncoderBuffer* b, int source_id) {
-    CHECK(pthread_mutex_lock(b->mutex) == 0,
-        "Failed to acquire mutex when source %d finished.", source_id);
+void source_finished(EncoderBuffer* b, int source_id)
+{
+    CHECK(pthread_mutex_lock(b->mutex) == 0, "Failed to acquire mutex when source %d finished.",
+        source_id);
 
     b->n_active_sources--;
 
@@ -339,28 +347,25 @@ void source_finished(EncoderBuffer* b, int source_id) {
 
     if (stage_to_signal != STAGE_NULL) {
         CHECK(pthread_cond_signal(b->worker_queues + stage_to_signal) == 0,
-            "Failed to signal first worker when source %d finished.", 
-            source_id);
+            "Failed to signal first worker when source %d finished.", source_id);
     } else {
-        CHECK(pthread_mutex_unlock(b->mutex), 
-            "Failed to unlock mutex when source %d finished.", source_id);
+        CHECK(pthread_mutex_unlock(b->mutex), "Failed to unlock mutex when source %d finished.",
+            source_id);
     }
 }
 
-Frame* acquire_for_processing(EncoderBuffer* b) {
-    return acquire(b, STAGE_PROCESS).first;
-}
+Frame* acquire_for_processing(EncoderBuffer* b) { return acquire(b, STAGE_PROCESS).first; }
 
-void release_from_processing(EncoderBuffer* b, Frame* frame) {
+void release_from_processing(EncoderBuffer* b, Frame* frame)
+{
     release(b, STAGE_PROCESS, (FrameRange) { frame, 1 });
 }
 
-FrameRange acquire_for_dumping(EncoderBuffer* b) {
+FrameRange acquire_for_dumping(EncoderBuffer* b)
+{
     AcquireData data = acquire(b, STAGE_DUMP);
 
     return (FrameRange) { data.first, data.n_frames };
 }
 
-void release_from_dumping(EncoderBuffer* b, FrameRange range) {
-    release(b, STAGE_DUMP, range);
-}
+void release_from_dumping(EncoderBuffer* b, FrameRange range) { release(b, STAGE_DUMP, range); }
